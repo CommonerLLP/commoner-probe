@@ -80,6 +80,40 @@ class FakeSession:
         return FakeResponse(payload, status=status)
 
 
+class CorpusSession:
+    """Serve one ordered held-item corpus, sliced by the page size of each request.
+
+    A page index means nothing without a page size. This session slices the same
+    corpus for every page size, so a page index means what it means on a real Koha.
+    """
+
+    def __init__(self, items, *, marc=None, short=None, fail=()):
+        self.items = list(items)
+        self.marc = marc or {}
+        self.short = short or {}
+        self.fail = set(fail)
+        self.calls: list[tuple[str, int]] = []
+
+    def get(self, url, **kwargs):
+        parsed = urlparse(url)
+        query = parse_qs(parsed.query)
+        if parsed.path.endswith("/public/items"):
+            page = int(query["_page"][0])
+            per_page = int(query["_per_page"][0])
+            self.calls.append(("page", page))
+            if page in self.fail:
+                return FakeResponse({}, status=500, total=len(self.items))
+            start = (page - 1) * per_page
+            rows = self.items[start:start + per_page]
+            served = self.short.get(page)
+            if served is not None:
+                rows = rows[:served]
+            return FakeResponse(rows, total=len(self.items))
+        biblio_id = int(parsed.path.rsplit("/", 1)[-1])
+        self.calls.append(("marc", biblio_id))
+        return FakeResponse(self.marc[biblio_id])
+
+
 def _probe(tmp_path, session, *, per_page=2):
     return KohaProbe(
         tmp_path,
@@ -165,6 +199,30 @@ def test_max_records_stops_mid_page_without_duplicate_on_resume(tmp_path):
     assert "TRUNCATED" in (tmp_path / "probe.log").read_text(encoding="utf-8")
 
 
+def test_marc_upgrade_resumes_truncated_enumeration_before_counting_holdings(tmp_path):
+    pages = {1: [_item(1, 10), _item(2, 10)], 2: [_item(3, 20)]}
+    first = _probe(tmp_path, FakeSession(pages, total=3)).probe(max_records=1)
+    assert first.truncated
+    assert [row["item_id"] for row in _manifest(tmp_path)] == [1]
+
+    session = FakeSession(
+        pages,
+        total=3,
+        marc={
+            10: {"leader": "leader-10", "fields": []},
+            20: {"leader": "leader-20", "fields": []},
+        },
+    )
+    result = _probe(tmp_path, session).probe(marc=True)
+
+    assert result.items_added == 2
+    items = [row for row in _manifest(tmp_path) if row["kind"] == "koha_item"]
+    assert [row["item_id"] for row in items] == [1, 2, 3]
+    biblios = [row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"]
+    assert {row["biblio_id"]: row["holdings_count"] for row in biblios} == {10: 2, 20: 1}
+    assert session.calls == [("page", 1), ("page", 2), ("marc", 10), ("marc", 20)]
+
+
 def test_marc_upgrade_skips_enumeration_and_counts_holdings(tmp_path):
     pages = {1: [_item(1, 10), _item(2, 10)], 2: [_item(3, 20)]}
     _probe(tmp_path, FakeSession(pages, total=3)).probe()
@@ -176,7 +234,7 @@ def test_marc_upgrade_skips_enumeration_and_counts_holdings(tmp_path):
     session = FakeSession({}, total=3, marc=marc)
     result = _probe(tmp_path, session).probe(marc=True)
 
-    assert session.calls == [("marc", 10), ("marc", 20)]
+    assert session.calls == [("page", 1), ("marc", 10), ("marc", 20)]
     assert result.biblios_added == 2
     biblios = [row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"]
     assert {row["biblio_id"]: row["holdings_count"] for row in biblios} == {10: 2, 20: 1}
@@ -188,6 +246,7 @@ def test_marc_404_is_reported_and_other_biblios_continue(tmp_path):
     _probe(tmp_path, FakeSession(pages, total=2)).probe()
     session = FakeSession(
         {},
+        total=2,
         marc={10: {"leader": "ok", "fields": []}, 20: (404, {})},
     )
 
@@ -198,20 +257,178 @@ def test_marc_404_is_reported_and_other_biblios_continue(tmp_path):
     assert any(row["biblio_id"] == 10 for row in result.records)
 
 
+def test_marc_is_withheld_after_a_failed_item_page(tmp_path):
+    session = FakeSession(
+        {1: [_item(1, 10), _item(2, 10)], 2: (500, {}), 3: [_item(5, 30)]},
+        total=5,
+        marc={
+            10: {"leader": "leader-10", "fields": []},
+            30: {"leader": "leader-30", "fields": []},
+        },
+    )
+
+    result = _probe(tmp_path, session).probe(marc=True)
+
+    assert result.failed_units[0][0] == "page:2"
+    assert [call for call in session.calls if call[0] == "marc"] == []
+    assert [row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"] == []
+    assert result.biblios_added == 0
+
+
+def test_a_new_page_size_refills_the_hole_a_failed_page_left(tmp_path):
+    items = {number: _item(number, 100 if number <= 8 else 200) for number in range(1, 11)}
+    wide = FakeSession(
+        {1: [items[number] for number in (1, 2, 3, 4)], 2: (500, {}), 3: [items[9], items[10]]},
+        total=10,
+    )
+    first = _probe(tmp_path, wide, per_page=4).probe()
+    assert first.failed_units[0][0] == "page:2"
+
+    narrow = {page: [items[page * 2 - 1], items[page * 2]] for page in range(1, 6)}
+    narrow[6] = []
+    session = FakeSession(
+        narrow,
+        total=10,
+        marc={
+            100: {"leader": "leader-100", "fields": []},
+            200: {"leader": "leader-200", "fields": []},
+        },
+    )
+    result = _probe(tmp_path, session, per_page=2).probe(marc=True)
+
+    assert result.failed_units == []
+    rows = _manifest(tmp_path)
+    held = sorted(row["item_id"] for row in rows if row["kind"] == "koha_item")
+    assert held == list(range(1, 11))
+    biblios = [row for row in rows if row["kind"] == "koha_biblio"]
+    assert {row["biblio_id"]: row["holdings_count"] for row in biblios} == {100: 8, 200: 2}
+
+
+def test_a_page_of_known_items_is_not_read_as_a_short_page(tmp_path):
+    items = {number: _item(number, 100 if number <= 8 else 200) for number in range(1, 11)}
+    wide = FakeSession(
+        {1: [items[number] for number in (1, 2, 3, 4)], 2: (500, {}), 3: [items[9], items[10]]},
+        total=10,
+    )
+    _probe(tmp_path, wide, per_page=4).probe()
+
+    narrow = {page: [items[page * 2 - 1], items[page * 2]] for page in range(1, 6)}
+    narrow[6] = []
+    truncated = _probe(tmp_path, FakeSession(narrow, total=10), per_page=2).probe(max_records=1)
+    assert truncated.truncated
+
+    session = FakeSession(
+        narrow,
+        total=10,
+        marc={
+            100: {"leader": "leader-100", "fields": []},
+            200: {"leader": "leader-200", "fields": []},
+        },
+    )
+    result = _probe(tmp_path, session, per_page=2).probe(marc=True)
+
+    assert not result.marc_skipped
+    rows = _manifest(tmp_path)
+    held = sorted(row["item_id"] for row in rows if row["kind"] == "koha_item")
+    assert held == list(range(1, 11))
+    biblios = [row for row in rows if row["kind"] == "koha_biblio"]
+    assert {row["biblio_id"]: row["holdings_count"] for row in biblios} == {100: 8, 200: 2}
+
+
+def test_marc_is_withheld_when_a_middle_page_comes_up_short(tmp_path):
+    items = [_item(number, 100 if number <= 8 else 200) for number in range(1, 12)]
+    session = CorpusSession(
+        items,
+        short={2: 2},
+        marc={
+            100: {"leader": "leader-100", "fields": []},
+            200: {"leader": "leader-200", "fields": []},
+        },
+    )
+
+    result = _probe(tmp_path, session, per_page=4).probe(marc=True)
+
+    assert result.marc_skipped
+    assert [call for call in session.calls if call[0] == "marc"] == []
+    assert [row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"] == []
+    log = (tmp_path / "probe.log").read_text(encoding="utf-8")
+    assert "held items on disk: 6" in log
+    assert "Live held-item total: 11" in log
+
+
+def test_marc_upgrade_asks_the_source_and_walks_a_grown_portal(tmp_path):
+    items = [_item(number, 100 if number <= 2 else 200) for number in range(1, 4)]
+    _probe(tmp_path, CorpusSession(items), per_page=2).probe()
+    assert len(_manifest(tmp_path)) == 3
+
+    grown = items + [_item(4, 200), _item(5, 200)]
+    marc = {
+        100: {"leader": "leader-100", "fields": []},
+        200: {"leader": "leader-200", "fields": []},
+    }
+    session = CorpusSession(grown, marc=marc)
+    result = _probe(tmp_path, session, per_page=2).probe(marc=True)
+
+    assert session.calls[0] == ("page", 1)
+    assert not result.marc_skipped
+    held = sorted(row["item_id"] for row in _manifest(tmp_path) if row["kind"] == "koha_item")
+    assert held == [1, 2, 3, 4, 5]
+    biblios = [row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"]
+    assert {row["biblio_id"]: row["holdings_count"] for row in biblios} == {100: 2, 200: 3}
+
+    repeat = CorpusSession(grown, marc=marc)
+    again = _probe(tmp_path, repeat, per_page=2).probe(marc=True)
+
+    assert not again.marc_skipped
+    assert [call for call in repeat.calls if call[0] == "page"] == [("page", 1)]
+
+
+def test_holdings_count_keeps_the_value_from_the_run_that_wrote_it(tmp_path):
+    items = [_item(number, 100) for number in range(1, 4)]
+    marc = {100: {"leader": "leader-100", "fields": []}}
+    _probe(tmp_path, CorpusSession(items, marc=marc), per_page=2).probe(marc=True)
+    biblios = [row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"]
+    assert {row["biblio_id"]: row["holdings_count"] for row in biblios} == {100: 3}
+
+    grown = items + [_item(4, 100)]
+    result = _probe(tmp_path, CorpusSession(grown, marc=marc), per_page=2).probe(marc=True)
+
+    assert not result.marc_skipped
+    held = sorted(row["item_id"] for row in _manifest(tmp_path) if row["kind"] == "koha_item")
+    assert held == [1, 2, 3, 4]
+    biblios = [row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"]
+    assert {row["biblio_id"]: row["holdings_count"] for row in biblios} == {100: 3}
+
+
+def test_a_failed_first_page_at_a_new_size_still_sweeps_the_rest(tmp_path):
+    items = [_item(number, 100) for number in range(1, 11)]
+    _probe(tmp_path, CorpusSession(items), per_page=4).probe(max_records=4)
+    assert len(_manifest(tmp_path)) == 4
+
+    session = CorpusSession(items, fail={1})
+    result = _probe(tmp_path, session, per_page=2).probe()
+
+    assert result.failed_units[0][0] == "page:1"
+    assert session.calls == [("page", page) for page in range(1, 7)]
+    held = sorted(row["item_id"] for row in _manifest(tmp_path) if row["kind"] == "koha_item")
+    assert held == list(range(1, 11))
+
+
 def test_marc_resume_fetches_only_unfinished_biblio(tmp_path):
     pages = {1: [_item(1, 10), _item(2, 20)], 2: []}
     _probe(tmp_path, FakeSession(pages, total=2)).probe()
     first = FakeSession(
         {},
+        total=2,
         marc={10: {"leader": "ten", "fields": []}, 20: KeyboardInterrupt()},
     )
     with pytest.raises(KeyboardInterrupt):
         _probe(tmp_path, first).probe(marc=True)
 
-    second = FakeSession({}, marc={20: {"leader": "twenty", "fields": []}})
+    second = FakeSession({}, total=2, marc={20: {"leader": "twenty", "fields": []}})
     result = _probe(tmp_path, second).probe(marc=True)
 
-    assert second.calls == [("marc", 20)]
+    assert second.calls == [("page", 1), ("marc", 20)]
     assert result.biblios_added == 1
     assert len([row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"]) == 2
 
@@ -256,7 +473,7 @@ def test_schema_and_corpus_readers_cover_both_kinds(tmp_path):
     _probe(tmp_path, FakeSession(pages, total=1)).probe()
     _probe(
         tmp_path,
-        FakeSession({}, marc={10: {"leader": "leader", "fields": []}}),
+        FakeSession({}, total=1, marc={10: {"leader": "leader", "fields": []}}),
     ).probe(marc=True)
 
     assert validate_corpus(tmp_path, log=lambda _: None)
@@ -286,6 +503,84 @@ def test_cli_contract_defaults_and_caps_page_size():
             "--portal-name", "example-library",
             "--per-page", "1001",
         ])
+
+
+def test_cli_keeps_progress_logs_off_the_record_stream(tmp_path, monkeypatch, capsys):
+    from commoner_probe import cli
+    from commoner_probe import koha as koha_module
+
+    session = FakeSession({1: [_item(1), _item(2)], 2: [_item(3)]}, total=3)
+    monkeypatch.setattr(koha_module, "make_session", lambda **kwargs: session)
+    args = cli.build_parser().parse_args([
+        "koha",
+        "--out", str(tmp_path),
+        "--base-url", "https://library.example.gov.in",
+        "--portal-name", "example-library",
+        "--per-page", "2",
+        "--sleep", "0",
+    ])
+
+    cli.koha_cmd(args)
+
+    parsed = []
+    unparsed = []
+    for line in capsys.readouterr().out.splitlines():
+        try:
+            parsed.append(json.loads(line))
+        except json.JSONDecodeError:
+            unparsed.append(line)
+
+    assert unparsed == []
+    assert [row["item_id"] for row in parsed] == [1, 2, 3]
+
+
+def test_cli_exits_nonzero_when_marc_is_withheld(tmp_path, monkeypatch, capsys):
+    from commoner_probe import cli
+    from commoner_probe import koha as koha_module
+
+    session = FakeSession(
+        {1: [_item(1, 10), _item(2, 10)], 2: [_item(3, 20)]},
+        total=3,
+        marc={10: {"leader": "leader-10", "fields": []}},
+    )
+    monkeypatch.setattr(koha_module, "make_session", lambda **kwargs: session)
+    args = cli.build_parser().parse_args([
+        "koha",
+        "--out", str(tmp_path),
+        "--base-url", "https://library.example.gov.in",
+        "--portal-name", "example-library",
+        "--per-page", "2",
+        "--sleep", "0",
+        "--marc",
+        "--max-records", "1",
+    ])
+
+    with pytest.raises(SystemExit) as raised:
+        cli.koha_cmd(args)
+
+    assert raised.value.code == 1
+    assert "SKIPPED --marc" in capsys.readouterr().err
+
+
+def test_cli_prints_the_run_report_once(tmp_path, monkeypatch, capsys):
+    from commoner_probe import cli
+    from commoner_probe import koha as koha_module
+
+    session = FakeSession({1: [_item(1), _item(2)], 2: [_item(3)]}, total=3)
+    monkeypatch.setattr(koha_module, "make_session", lambda **kwargs: session)
+    args = cli.build_parser().parse_args([
+        "koha",
+        "--out", str(tmp_path),
+        "--base-url", "https://library.example.gov.in",
+        "--portal-name", "example-library",
+        "--per-page", "2",
+        "--sleep", "0",
+    ])
+
+    cli.koha_cmd(args)
+
+    report = "added 3 held item(s). added 0 held biblio(s)."
+    assert capsys.readouterr().err.count(report) == 1
 
 
 @pytest.mark.network

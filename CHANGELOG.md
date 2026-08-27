@@ -15,6 +15,32 @@ kinds.
   multiplicity. `koha_biblio` carries the full MARC object and its holdings
   count. This route cannot see biblios with zero holdings.
 
+- **The source decides whether `--marc` runs.** A `holdings_count` from a
+  partial walk is too low, and no later run rewrites the row. So the run
+  compares the held items on disk against the live `X-Total-Count`. It
+  withholds `--marc` when the disk holds fewer items, when the total moves
+  during the walk, when a page fails, and when `--max-records` truncates.
+  `probe.log` and the run report name every skip, and the command exits 1.
+  A library weeds items, so a disk that holds more does not withhold `--marc`.
+
+- **A `--marc` upgrade over a finished corpus still asks for page 1.** Zero
+  requests cannot prove a corpus is still complete. When the source holds more
+  items than the disk holds, the run walks again from page 1, because a new
+  item can sort before any page.
+
+- **A held-item resume point belongs to one page size.** The checkpoint file
+  carries the size, so a run with a different `--per-page` walks from page 1
+  and skips the held items already on disk. Lower `--per-page` to recover a
+  corpus that timed out at a larger size.
+
+- **Progress lines leave stdout to the records.** `koha` writes its JSONL
+  stream to stdout and every progress line to stderr, so a consumer can pipe
+  stdout without filtering. The run report prints once.
+
+**Known limit.** A `holdings_count` keeps the value from the run that wrote it,
+so a biblio that gains a holding keeps its old count. Count the `koha_item`
+rows when you need the current number.
+
 ### Fixed
 
 - **Five dead career URLs in the bundled academia registry.**

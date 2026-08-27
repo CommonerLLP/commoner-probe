@@ -925,8 +925,34 @@ Use `--marc` to write one `koha_biblio` row per distinct held biblio. Each row
 stores the server's MARC-in-JSON verbatim. This option is off by default
 because it adds one request per held biblio.
 
+Each `koha_biblio` row carries a `holdings_count` counted from the held items on
+disk. So the source decides whether `--marc` runs. The run compares the held
+items on disk against the live `X-Total-Count`. It withholds `--marc` when the
+disk holds fewer items than the source reports. It also withholds `--marc` when
+the total changed during the walk. The disk can hold more than the source
+reports, because a library weeds items. That case does not withhold `--marc`.
+`probe.log` and the run report name every skip.
+
+Two counts cannot prove that the same items are on disk. A weeded item can pay
+for an item that the walk missed, and both counts stay equal.
+
+**A `holdings_count` keeps the value from the run that wrote it.** A later run
+does not rewrite a `koha_biblio` row that the manifest already holds. So a biblio
+that gains a holding keeps its old count. Count the `koha_item` rows yourself
+when you need the current number.
+
+A `--marc` run over a corpus that the last walk completed still asks the source
+for page 1. Zero requests cannot prove that a corpus is still complete. When the
+source holds more items than the disk holds, the run walks again from page 1. A
+new item can sort before any page, so a tail walk can miss it.
+
+A resume point belongs to one page size. A run with a different `--per-page`
+therefore walks from page 1 again, and skips the held items already on disk.
+Lower `--per-page` to recover a corpus that timed out at a larger page size.
+
 `probe.log` records truncation, failed units, and count changes. Failed units
-remain retryable. The command exits with status 1 when any unit fails.
+remain retryable. The command exits with status 1 when any unit fails, and when
+it withholds `--marc`.
 
 | Flag | Default | What it does |
 |---|---|---|
