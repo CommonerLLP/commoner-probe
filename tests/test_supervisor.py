@@ -11,14 +11,19 @@ import gzip
 import json
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from commoner_probe.supervisor import (
+    IST,
     AtomicWriter,
+    CircuitBreaker,
+    CircuitBreakerTripped,
     LeaseLost,
     Pacer,
+    PolitePacer,
     Supervisor,
     Task,
     TaskStore,
@@ -329,3 +334,95 @@ def test_the_ledger_survives_a_reopen(tmp_path):
     assert reopened.summary()["complete"] == 6
     assert len(reopened.rows(status="complete")) == 6
     assert all(Path(row["output_path"]).exists() for row in reopened.rows())
+
+
+def test_polite_pacer_jitter_rtt_backoff_and_recovery():
+    now = [100.0]
+    sleeps: list[float] = []
+
+    def fake_clock() -> float:
+        return now[0]
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    factors = iter([0.8, 1.2])
+    pacer = PolitePacer(
+        base_rate=1.0,
+        max_backoff=4.0,
+        jitter_fraction=0.2,
+        clock=fake_clock,
+        sleeper=fake_sleep,
+        rng=lambda lo, hi: next(factors),
+    )
+
+    pacer.wait()
+    assert sleeps == []
+    assert pacer.requests == 1
+
+    pacer.wait()
+    assert pytest.approx(sleeps[-1]) == 0.8
+
+    pacer.wait()
+    assert pytest.approx(sleeps[-1]) == 1.2
+    assert pacer.requests == 3
+
+    # Slow RTT > 3.0s ramps rate up, capped at max_backoff
+    assert pacer.observe(5.0) == pytest.approx(2.5)
+    assert pacer.observe(10.0) == pytest.approx(4.0)
+
+    # Fast RTT < 1.5s decays gently back toward base_rate
+    decayed = pacer.observe(0.4)
+    assert 1.0 < decayed < 4.0
+
+    # Error backoff clamps at max_backoff
+    assert pacer.backoff_on_error() == pytest.approx(4.0)
+
+
+def test_polite_pacer_night_window_and_wait():
+    clock_val = [0.0]
+    sleeps: list[float] = []
+    times = iter([
+        datetime(2026, 12, 8, 20, 59, 0, tzinfo=IST),
+        datetime(2026, 12, 8, 21, 0, 0, tzinfo=IST),
+    ])
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock_val[0] += seconds
+
+    pacer = PolitePacer(
+        base_rate=0.0,
+        night_only=True,
+        clock=lambda: clock_val[0],
+        sleeper=fake_sleep,
+        now_fn=lambda: next(times),
+    )
+
+    assert pacer.in_night_window(datetime(2026, 12, 8, 21, 0, tzinfo=IST)) is True
+    assert pacer.in_night_window(datetime(2026, 12, 8, 6, 59, tzinfo=IST)) is True
+    assert pacer.in_night_window(datetime(2026, 12, 8, 7, 0, tzinfo=IST)) is False
+    assert pacer.in_night_window(datetime(2026, 12, 8, 20, 59, tzinfo=IST)) is False
+
+    pacer.wait()
+    assert sleeps == [60.0]
+    assert pacer.requests == 1
+
+
+def test_circuit_breaker_resets_and_trips_at_threshold():
+    cb = CircuitBreaker(threshold=12, exit_code=2)
+    for _ in range(11):
+        assert cb.record_failure(RuntimeError("boom")) < 12
+    cb.record_success()
+    assert cb.consecutive_errors == 0
+
+    for i in range(11):
+        assert cb.record_failure(RuntimeError(f"err-{i}")) == i + 1
+
+    with pytest.raises(CircuitBreakerTripped) as exc_info:
+        cb.record_failure(RuntimeError("final"))
+
+    assert exc_info.value.consecutive_errors == 12
+    assert exc_info.value.threshold == 12
+    assert exc_info.value.exit_code == 2

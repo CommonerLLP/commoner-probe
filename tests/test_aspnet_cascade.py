@@ -202,8 +202,89 @@ class TestTheWorkedInstance:
     def test_an_unparseable_label_keeps_its_text(self):
         assert ac.parse_awc_label("SOME CENTRE") == {
             "awc_name": "SOME CENTRE", "awc_code": "", "awc_sector": ""}
+        assert ac.parse_awc_label("WARD-12") == {
+            "awc_name": "WARD-12", "awc_code": "", "awc_sector": ""}
+
+    def test_hyphenated_awc_code_without_sector_suffix(self):
+        assert ac.parse_awc_label("Bachhauliya Mushari Tole.-10221160313") == {
+            "awc_name": "Bachhauliya Mushari Tole.",
+            "awc_code": "10221160313",
+            "awc_sector": "",
+        }
+        assert ac.parse_awc_label("BEHAT (227) WAD N0-4-10221160343") == {
+            "awc_name": "BEHAT (227) WAD N0-4",
+            "awc_code": "10221160343",
+            "awc_sector": "",
+        }
 
     def test_crawler_for_builds_from_a_preset(self):
         portal = _Portal()
         crawler = ac.crawler_for(ac.BIHAR_ICDS_ANGANWADI, session=portal)
         assert crawler.controls["district"] == "ctl00$MainContent$ddlDistrict"
+
+
+class _ModalPortal(_Portal):
+    """Simulates a modal view that hides `<select>` controls and rejects them if sent."""
+
+    def __init__(self):
+        super().__init__()
+        self.in_modal = False
+
+    def _modal_page(self) -> str:
+        return (
+            '<input name="__VIEWSTATE" value="vs_modal" />'
+            '<input name="__VIEWSTATEGENERATOR" value="gen2" />'
+            '<input name="__VIEWSTATEENCRYPTED" value="" />'
+            '<input name="__EVENTVALIDATION" value="ev2" />'
+            '<div id="modal">rows</div>'
+        )
+
+    def post(self, url, data=None, **kw):
+        data = data or {}
+        if self.in_modal:
+            for ctrl in CONTROLS.values():
+                if ctrl in data:
+                    return _Response("EventValidation error: hidden control submitted", 500)
+        self.posts.append(data)
+        target = data.get("__EVENTTARGET", "")
+        if target == "ctl00$lnkViewMore":
+            self.in_modal = True
+            return _Response(self._modal_page())
+        if target == "ctl00$GVINS" and data.get("__EVENTARGUMENT") == "Page$2":
+            if "ctl00$btnBack" in data:
+                self.in_modal = False
+                return _Response(self._page())
+            return _Response(self._modal_page())
+        return super().post(url, data=data, **kw)
+
+
+class TestGenericPostback:
+    def test_postback_omits_absent_selects_and_echoes_current_state(self):
+        portal = _ModalPortal()
+        crawler = _crawler(portal)
+        crawler.select("district", "d1")
+        assert CONTROLS["district"] in crawler._selected
+
+        crawler.postback("ctl00$lnkViewMore")
+        assert '<div id="modal">rows</div>' in crawler.page
+
+        crawler.postback("ctl00$GVINS", "Page$2")
+        last = portal.posts[-1]
+        assert last["__VIEWSTATE"] == "vs_modal"
+        assert last["__EVENTVALIDATION"] == "ev2"
+        assert last["__EVENTTARGET"] == "ctl00$GVINS"
+        assert last["__EVENTARGUMENT"] == "Page$2"
+        assert CONTROLS["district"] not in last
+
+        restored = crawler.postback("ctl00$GVINS", "Page$2", extra={"ctl00$btnBack": "<< Back"})
+        assert CONTROLS["district"] in restored
+
+    def test_postback_keeps_present_selects_and_merges_extra(self):
+        portal = _Portal()
+        crawler = _crawler(portal)
+        crawler.select("district", "d1")
+        crawler.postback("ctl00$lnkViewMore", "arg1", extra={"ctl00$btnExtra": "1"}, timeout=15)
+        last = portal.posts[-1]
+        assert last[CONTROLS["district"]] == "d1"
+        assert last["ctl00$btnExtra"] == "1"
+        assert last["__EVENTARGUMENT"] == "arg1"

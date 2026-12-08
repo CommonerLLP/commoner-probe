@@ -38,6 +38,7 @@ import gzip
 import hashlib
 import json
 import os
+import random
 import re
 import sqlite3
 import threading
@@ -45,15 +46,18 @@ import time
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol
 
 __all__ = [
-    "Task", "Pacer", "Fetcher", "TaskStore", "AtomicWriter", "Supervisor",
+    "Task", "Pacer", "PolitePacer", "CircuitBreaker", "CircuitBreakerTripped",
+    "Fetcher", "TaskStore", "AtomicWriter", "Supervisor",
     "validate_final_outputs", "LeaseLost",
 ]
 
 STATUSES = ("pending", "running", "complete", "failed")
+IST = timezone(timedelta(hours=5, minutes=30))
 
 _SAFE = re.compile(r"[^A-Za-z0-9_.-]+")
 
@@ -92,6 +96,150 @@ class Pacer:
         if delay > 0:
             time.sleep(delay)
         self._last_request = time.monotonic()
+
+
+class CircuitBreakerTripped(RuntimeError):
+    """Raised when consecutive failures reach the configured threshold."""
+
+    def __init__(
+        self,
+        consecutive_errors: int,
+        threshold: int,
+        *,
+        exit_code: int = 2,
+        last_error: BaseException | None = None,
+    ) -> None:
+        self.consecutive_errors = consecutive_errors
+        self.threshold = threshold
+        self.exit_code = exit_code
+        self.last_error = last_error
+        msg = f"circuit breaker tripped after {consecutive_errors} consecutive errors"
+        if last_error is not None:
+            msg = f"{msg}: {last_error}"
+        super().__init__(msg)
+
+
+class CircuitBreaker:
+    """Track consecutive errors and abort when failures exceed threshold."""
+
+    def __init__(self, threshold: int = 12, *, exit_code: int = 2) -> None:
+        if threshold < 1:
+            raise ValueError("threshold must be at least 1")
+        self.threshold = threshold
+        self.exit_code = exit_code
+        self.consecutive_errors = 0
+
+    def record_success(self) -> None:
+        self.consecutive_errors = 0
+
+    def record_failure(self, error: BaseException | None = None) -> int:
+        self.consecutive_errors += 1
+        if self.consecutive_errors >= self.threshold:
+            raise CircuitBreakerTripped(
+                self.consecutive_errors,
+                self.threshold,
+                exit_code=self.exit_code,
+                last_error=error,
+            )
+        return self.consecutive_errors
+
+
+class PolitePacer(Pacer):
+    """Pacer with jitter, RTT backoff, and optional IST night-window gating."""
+
+    def __init__(
+        self,
+        base_rate: float = 0.6,
+        *,
+        max_backoff: float = 4.0,
+        jitter_fraction: float = 0.2,
+        slow_rtt_seconds: float = 3.0,
+        fast_rtt_seconds: float = 1.5,
+        night_only: bool = False,
+        night_start_hour: int = 21,
+        night_end_hour: int = 7,
+        clock: Callable[[], float] = time.monotonic,
+        sleeper: Callable[[float], None] = time.sleep,
+        now_fn: Callable[[], datetime] | None = None,
+        rng: Callable[[float, float], float] = random.uniform,
+    ) -> None:
+        base = max(0.0, base_rate)
+        super().__init__(base)
+        self.base_rate = base
+        self.current_rate = base
+        self.max_backoff = max(base, max_backoff)
+        self.jitter_fraction = max(0.0, jitter_fraction)
+        self.slow_rtt_seconds = slow_rtt_seconds
+        self.fast_rtt_seconds = fast_rtt_seconds
+        self.night_only = night_only
+        self.night_start_hour = night_start_hour
+        self.night_end_hour = night_end_hour
+        self._clock = clock
+        self._sleeper = sleeper
+        self._now_fn = now_fn or (lambda: datetime.now(IST))
+        self._rng = rng
+        self._last_request_at: float | None = None
+        self.requests = 0
+
+    def in_night_window(self, now: datetime | None = None) -> bool:
+        dt = now or self._now_fn()
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=IST)
+        else:
+            dt = dt.astimezone(IST)
+        hour = dt.hour
+        if self.night_start_hour > self.night_end_hour:
+            return hour >= self.night_start_hour or hour < self.night_end_hour
+        return self.night_start_hour <= hour < self.night_end_hour
+
+    def _wait_for_night_window(self) -> None:
+        if not self.night_only:
+            return
+        while True:
+            now_ist = self._now_fn()
+            if now_ist.tzinfo is None:
+                now_ist = now_ist.replace(tzinfo=IST)
+            else:
+                now_ist = now_ist.astimezone(IST)
+            if self.in_night_window(now_ist):
+                return
+            target = now_ist.replace(
+                hour=self.night_start_hour,
+                minute=0,
+                second=0,
+                microsecond=0,
+            )
+            if target <= now_ist:
+                target += timedelta(days=1)
+            sleep_sec = max(5.0, min(60.0, (target - now_ist).total_seconds()))
+            self._sleeper(sleep_sec)
+
+    def wait(self) -> None:
+        self._wait_for_night_window()
+        if self.current_rate > 0 and self._last_request_at is not None:
+            factor = self._rng(1.0 - self.jitter_fraction, 1.0 + self.jitter_fraction)
+            target_gap = self.current_rate * factor
+            elapsed = self._clock() - self._last_request_at
+            if elapsed < target_gap:
+                self._sleeper(target_gap - elapsed)
+        self._last_request_at = self._clock()
+        self.requests += 1
+
+    def observe(self, rtt: float) -> float:
+        if rtt > self.slow_rtt_seconds:
+            self.current_rate = min(
+                self.max_backoff,
+                max(self.current_rate * 1.5, min(self.max_backoff, rtt * 0.5)),
+            )
+        elif rtt < self.fast_rtt_seconds and self.current_rate > self.base_rate:
+            self.current_rate = max(self.base_rate, self.current_rate * 0.85)
+        self.interval_seconds = self.current_rate
+        return self.current_rate
+
+    def backoff_on_error(self) -> float:
+        self.current_rate = min(self.max_backoff, max(1.5, self.current_rate * 1.8))
+        self.interval_seconds = self.current_rate
+        return self.current_rate
 
 
 class Fetcher(Protocol):
