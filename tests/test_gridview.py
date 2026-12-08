@@ -139,3 +139,88 @@ def test_a_wholly_absent_field_is_not_the_same_as_a_zero():
     naive = {p: sum(int(r.get("snp", 0)) for r in recs) for p, recs in s.items()}
     assert naive["2024-11"] == 0          # looks like a real collapse
     assert "2024-11" in gridview.absent_periods(s)["snp"]   # but it is absence
+
+
+def _paged_grid_html(rows: list[str], links: list[tuple[str, str]], extra_link: bool = False) -> str:
+    body = "".join(f"<tr><td>{i}.</td><td>X</td><td>{val}</td></tr>" for i, val in enumerate(rows, start=1))
+    pager_cells = "".join(
+        f'<td><a href="javascript:__doPostBack(\'ctl00$GV\',\'{arg}\')">{lbl}</a></td>'
+        for lbl, arg in links
+    )
+    pager = f'<tr><td colspan="3"><table><tr>{pager_cells}</tr></table></td></tr>' if pager_cells else ""
+    outside = (
+        '<a href="javascript:__doPostBack(\'ctl00$Other\',\'Page$9\')">9</a>'
+        if extra_link else ""
+    )
+    return (
+        f'{outside}<table id="ctl00_GV">'
+        "<tr><th>Sl. No.</th><th>Grp</th><th>Val</th></tr>"
+        f"{body}{pager}</table>"
+    )
+
+
+def test_pager_links_scoped_and_unscoped():
+    html = _paged_grid_html(["a"], [("2", "Page$2"), ("...", "Page$11")], extra_link=True)
+    assert gridview.pager_links(html, table_id="ctl00_GV") == [
+        ("2", "ctl00$GV", "Page$2"),
+        ("...", "ctl00$GV", "Page$11"),
+    ]
+    assert len(gridview.pager_links(html)) == 3
+    assert gridview.pager_links(html, table_id="missing") == []
+
+
+def test_next_page_target_handles_numeric_forward_ellipsis_and_backward():
+    links = [
+        ("...", "ctl00$GV", "Page$1"),
+        ("11", "ctl00$GV", "Page$11"),
+        ("...", "ctl00$GV", "Page$21"),
+    ]
+    assert gridview.next_page_target(links, {"Page$1", "Page$10"}, max_page_seen=10) == ("ctl00$GV", "Page$11")
+    assert gridview.next_page_target(links, {"Page$1", "Page$10", "Page$11"}, max_page_seen=11) == ("ctl00$GV", "Page$21")
+    assert gridview.next_page_target(links, {"Page$1", "Page$11", "Page$21"}, max_page_seen=21) is None
+
+
+def test_walk_pages_multi_page_repeat_guard_and_max_pages():
+    pages = {
+        ("ctl00$GV", "Page$2"): _paged_grid_html(["b"], [("...", "Page$11")]),
+        ("ctl00$GV", "Page$11"): _paged_grid_html(["c"], []),
+    }
+    first = _paged_grid_html(["a"], [("2", "Page$2"), ("...", "Page$11")])
+    rows, meta = gridview.walk_pages(
+        first,
+        lambda tgt, arg: pages[(tgt, arg)],
+        lambda html: gridview.to_records(*gridview.parse_grid(html)),
+        table_id="ctl00_GV",
+        row_key=lambda r: (r["sl_no"], r["val"]),
+    )
+    assert [r["val"] for r in rows] == ["a", "b", "c"]
+    assert meta == {"pages": 3, "rows": 3, "complete": True}
+
+    repeat_pages = {("ctl00$GV", "Page$2"): _paged_grid_html(["a"], [("3", "Page$3")])}
+    r2, m2 = gridview.walk_pages(
+        _paged_grid_html(["a"], [("2", "Page$2")]),
+        lambda tgt, arg: repeat_pages[(tgt, arg)],
+        lambda html: gridview.to_records(*gridview.parse_grid(html)),
+        table_id="ctl00_GV",
+    )
+    assert len(r2) == 1 and m2["complete"] is False
+
+    r3, m3 = gridview.walk_pages(
+        first,
+        lambda tgt, arg: pages[(tgt, arg)],
+        lambda html: gridview.to_records(*gridview.parse_grid(html)),
+        table_id="ctl00_GV",
+        max_pages=2,
+    )
+    assert [r["val"] for r in r3] == ["a", "b"]
+    assert m3 == {"pages": 2, "rows": 2, "complete": False}
+
+    empty_next = {("ctl00$GV", "Page$2"): _paged_grid_html([], [])}
+    r4, m4 = gridview.walk_pages(
+        _paged_grid_html(["a"], [("2", "Page$2")]),
+        lambda tgt, arg: empty_next[(tgt, arg)],
+        lambda html: gridview.to_records(*gridview.parse_grid(html)),
+        table_id="ctl00_GV",
+    )
+    assert [r["val"] for r in r4] == ["a"]
+    assert m4 == {"pages": 2, "rows": 1, "complete": False}

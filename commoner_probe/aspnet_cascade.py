@@ -37,6 +37,7 @@ import html
 import re
 from typing import Any, Callable, Iterable, Iterator
 
+from .aspnet import postback_fields
 from .http_client import make_session
 
 
@@ -140,6 +141,28 @@ class CascadeCrawler:
                                  headers={"Referer": self.report_url})
         resp.raise_for_status()
         self.page = resp.content.decode("utf8", "replace")
+
+    def postback(self, target: str, argument: str = "",
+                 extra: dict[str, str] | None = None, *,
+                 timeout: float | None = None) -> str:
+        """Post one WebForms event using only controls present on the page."""
+        form = postback_fields(
+            self.page,
+            target,
+            argument,
+            selected=self._selected,
+            extra=extra,
+        )
+        kwargs: dict[str, Any] = {
+            "data": form,
+            "headers": {"Referer": self.report_url},
+        }
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        resp = self.session.post(self.report_url, **kwargs)
+        resp.raise_for_status()
+        self.page = resp.content.decode("utf8", "replace")
+        return self.page
 
     def reset(self) -> None:
         """Replace the session, drop every selection, and refetch.
@@ -278,12 +301,22 @@ BIHAR_ICDS_REPORTS = (
 #: of their own, so the code is anchored to the END rather than taken as the
 #: second field.
 AWC_LABEL = re.compile(r"(?P<name>.*)-(?P<code>\d{6,})-(?P<sector>\S+)$")
+AWC_LABEL_NO_SECTOR = re.compile(r"(?P<name>.*)-(?P<code>\d{6,})$")
 AWC_FIELDS = ("awc_name", "awc_code", "awc_sector")
 
 
 def parse_awc_label(label: str) -> dict[str, str]:
     """Split an Anganwadi centre label into name, code and sector."""
-    return parse_labelled_code(label, AWC_LABEL, AWC_FIELDS)
+    parsed = parse_labelled_code(label, AWC_LABEL, AWC_FIELDS)
+    if not parsed["awc_code"]:
+        match = AWC_LABEL_NO_SECTOR.match(label.strip())
+        if match:
+            return {
+                "awc_name": match.group("name").strip(),
+                "awc_code": match.group("code").strip(),
+                "awc_sector": "",
+            }
+    return parsed
 
 
 def crawler_for(preset: dict, **kw: Any) -> CascadeCrawler:

@@ -156,3 +156,42 @@ def test_diagnose_500_blames_the_request_when_both_fail():
 def test_diagnose_500_reports_transient_when_a_retry_succeeds():
     assert aspnet.diagnose_500(lambda ua: ua, "u", lambda ua: None) == "transient"
 
+
+def test_form_fields_present_only_drops_hidden_panel_selects():
+    modal_page = (
+        '<input type="hidden" name="__VIEWSTATE" value="vs2" />'
+        '<input type="hidden" name="__EVENTVALIDATION" value="ev2" />'
+        '<select name="ctl00$MainContent$ddlVisible"><option value="1">One</option></select>'
+    )
+    selected = {
+        "ctl00$MainContent$ddlVisible": "1",
+        "ctl00$MainContent$ddlDistrict": "209",
+    }
+    echoed = aspnet.form_fields(modal_page, selected=selected)
+    assert echoed["ctl00$MainContent$ddlDistrict"] == "209"
+
+    safe = aspnet.form_fields(modal_page, selected=selected, present_only=True)
+    assert "ctl00$MainContent$ddlDistrict" not in safe
+    assert safe["ctl00$MainContent$ddlVisible"] == "1"
+
+
+def test_postback_fields_builds_event_payload_for_hidden_panels():
+    modal_page = (
+        '<input type="hidden" name="__VIEWSTATE" value="vs_m" />'
+        '<input type="hidden" name="__VIEWSTATEGENERATOR" value="gen_m" />'
+        '<input type="hidden" name="__EVENTVALIDATION" value="ev_m" />'
+    )
+    fields = aspnet.postback_fields(
+        modal_page,
+        "ctl00$MainContent$GVINS",
+        "Page$2",
+        selected={"ctl00$MainContent$ddlFY": "2526"},
+        extra={"ctl00$MainContent$btnBack": "<< Back"},
+    )
+    assert fields["__EVENTTARGET"] == "ctl00$MainContent$GVINS"
+    assert fields["__EVENTARGUMENT"] == "Page$2"
+    assert fields["__VIEWSTATE"] == "vs_m"
+    assert fields["__EVENTVALIDATION"] == "ev_m"
+    assert fields["ctl00$MainContent$btnBack"] == "<< Back"
+    assert "ctl00$MainContent$ddlFY" not in fields
+

@@ -39,10 +39,12 @@ from __future__ import annotations
 import collections
 import html as _html
 import re
-from typing import Any, Iterable, Sequence
+from html.parser import HTMLParser
+from typing import Any, Callable, Hashable, Iterable, Sequence
 
 _TR = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S | re.I)
 _CELL = re.compile(r"<t[dh][^>]*>(.*?)</t[dh]>", re.S | re.I)
+_POSTBACK_RE = re.compile(r"__doPostBack\('([^']+)','([^']*)'\)")
 
 
 def _cells(row_html: str) -> list[str]:
@@ -197,3 +199,157 @@ def audit(series: dict[Any, Sequence[dict]], identity: Sequence[str]) -> dict:
         "static": sorted(k for k, v in resp.items() if not v),
         "absent_periods": absent_periods(series),
     }
+
+
+class _PagerParser(HTMLParser):
+    """Collect ``Page$`` postback links inside an optional target table."""
+
+    def __init__(self, target_table_id: str | None = None) -> None:
+        super().__init__()
+        self.target_table_id = target_table_id
+        self.in_target = target_table_id is None
+        self.table_depth = 0
+        self.pager: list[tuple[str, str, str]] = []
+        self._in_a = False
+        self._cur_href = ""
+        self._cur_text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        ad = {k: (v or "") for k, v in attrs}
+        if self.target_table_id is not None and tag == "table":
+            if not self.in_target and ad.get("id") == self.target_table_id:
+                self.in_target = True
+                self.table_depth = 1
+                return
+            if self.in_target:
+                self.table_depth += 1
+                return
+        if not self.in_target:
+            return
+        if tag == "a":
+            self._in_a = True
+            self._cur_href = ad.get("href", "")
+            self._cur_text = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_a:
+            self._cur_text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self._in_a:
+            match = _POSTBACK_RE.search(self._cur_href)
+            if match and "Page$" in match.group(2):
+                text = "".join(self._cur_text).strip()
+                self.pager.append((text, match.group(1), match.group(2)))
+            self._in_a = False
+        elif self.target_table_id is not None and tag == "table" and self.in_target:
+            self.table_depth -= 1
+            if self.table_depth <= 0:
+                self.in_target = False
+
+
+def pager_links(page: str, table_id: str | None = None) -> list[tuple[str, str, str]]:
+    """Return ``(label, target, argument)`` tuples for GridView ``Page$`` links."""
+    if table_id is not None and f'id="{table_id}"' not in page and f"id='{table_id}'" not in page:
+        return []
+    parser = _PagerParser(table_id)
+    parser.feed(page)
+    return parser.pager
+
+
+def next_page_target(
+    links: Sequence[tuple[str, str, str]],
+    visited_args: set[str],
+    max_page_seen: int,
+) -> tuple[str, str] | None:
+    """Pick the next unvisited numeric ``Page$N`` or forward ``...`` target."""
+    numeric: list[tuple[int, str, str]] = []
+    ellipsis: list[tuple[int, str, str]] = []
+    for text, target, arg in links:
+        if arg in visited_args:
+            continue
+        match = re.match(r"Page\$(\d+)$", arg)
+        if not match:
+            continue
+        num = int(match.group(1))
+        if num <= max_page_seen:
+            continue
+        if text.strip() == "...":
+            ellipsis.append((num, target, arg))
+        else:
+            numeric.append((num, target, arg))
+    if numeric:
+        numeric.sort(key=lambda item: item[0])
+        _, tgt, arg = numeric[0]
+        return tgt, arg
+    if ellipsis:
+        ellipsis.sort(key=lambda item: item[0])
+        _, tgt, arg = ellipsis[0]
+        return tgt, arg
+    return None
+
+
+def _default_row_key(row: Any) -> Hashable:
+    if isinstance(row, dict):
+        return tuple(sorted(row.items()))
+    return row
+
+
+def walk_pages(
+    first_page: str,
+    fetch_page: Callable[[str, str], str],
+    parse_page: Callable[[str], Sequence[Any]],
+    *,
+    table_id: str | None = None,
+    row_key: Callable[[Any], Hashable] | None = None,
+    max_pages: int = 25,
+) -> tuple[list[Any], dict[str, Any]]:
+    """Walk GridView ``Page$N`` links with deduplication and loop guards."""
+    key_fn = row_key or _default_row_key
+    first_rows = list(parse_page(first_page))
+    pager = pager_links(first_page, table_id)
+    all_rows: list[Any] = []
+    seen_keys: set[Hashable] = set()
+    for row in first_rows:
+        rk = key_fn(row)
+        if rk not in seen_keys:
+            seen_keys.add(rk)
+            all_rows.append(row)
+
+    pages_fetched = 1
+    visited_args = {"Page$1"}
+    max_page_seen = 1
+    prev_sig = tuple(key_fn(row) for row in first_rows)
+    complete = True
+
+    while True:
+        nxt = next_page_target(pager, visited_args, max_page_seen)
+        if nxt is None:
+            break
+        if pages_fetched >= max_pages:
+            complete = False
+            break
+        tgt, arg = nxt
+        visited_args.add(arg)
+        match = re.match(r"Page\$(\d+)$", arg)
+        if match:
+            max_page_seen = max(max_page_seen, int(match.group(1)))
+        page = fetch_page(tgt, arg)
+        pages_fetched += 1
+        page_rows = list(parse_page(page))
+        if not page_rows:
+            complete = False
+            break
+        sig = tuple(key_fn(row) for row in page_rows)
+        if sig == prev_sig:
+            complete = False
+            break
+        prev_sig = sig
+        pager = pager_links(page, table_id)
+        for row in page_rows:
+            rk = key_fn(row)
+            if rk not in seen_keys:
+                seen_keys.add(rk)
+                all_rows.append(row)
+
+    return all_rows, {"pages": pages_fetched, "rows": len(all_rows), "complete": complete}

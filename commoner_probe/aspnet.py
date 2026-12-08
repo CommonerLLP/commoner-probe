@@ -68,6 +68,13 @@ can refuse. This is a correctness and a safety property.
 **9. Prefer the export button.** Many GridViews ship an "Export In Excel"
 control that returns cleaner data than scraping the rendered table.
 
+**11. Hidden panels disappear from EventValidation too.** When a WebForms panel
+or modal hides `<select>` dropdowns, they vanish from the HTML and from the
+page's `__EVENTVALIDATION`. Echoing stale `selected` dropdown values during a
+modal `Page$N` or Back postback triggers an EventValidation HTTP 500 error, so
+subsequent postbacks must submit only `<select>` controls currently rendered on
+the page (`present_only=True`).
+
 Parsing and sanity-checking the resulting tables lives in `gridview`.
 """
 
@@ -109,7 +116,12 @@ def options(page: str, control: str, *, drop=("", "0")) -> list[tuple[str, str]]
             for v, t in selects(page).get(control, []) if v not in drop]
 
 
-def form_fields(page: str, *, selected: dict[str, str] | None = None) -> dict[str, str]:
+def form_fields(
+    page: str,
+    *,
+    selected: dict[str, str] | None = None,
+    present_only: bool = False,
+) -> dict[str, str]:
     """A POST body that EventValidation will accept.
 
     Every select gets its first REGISTERED option unless overridden — never
@@ -122,12 +134,39 @@ def form_fields(page: str, *, selected: dict[str, str] | None = None) -> dict[st
     empty value is unsafe, so only that is skipped. A select carrying nothing
     but an empty value still yields `""`: there is no registered value to send,
     and inventing one would trade a documented 500 for a silently wrong query.
+
+    Set ``present_only=True`` for panel or modal postbacks where previously
+    chosen dropdowns are absent from ``page`` and rejected if echoed.
     """
     fields = hidden_fields(page)
-    for name, opts in selects(page).items():
+    present = selects(page)
+    for name, opts in present.items():
         registered = [v for v, _ in opts if v != ""]
         fields[name] = registered[0] if registered else ""
-    fields.update(selected or {})
+    if selected:
+        if present_only:
+            for name, val in selected.items():
+                if name in present:
+                    fields[name] = val
+        else:
+            fields.update(selected)
+    return fields
+
+
+def postback_fields(
+    page: str,
+    target: str,
+    argument: str = "",
+    *,
+    selected: dict[str, str] | None = None,
+    extra: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Build a WebForms ``__doPostBack`` payload using only rendered controls."""
+    fields = form_fields(page, selected=selected, present_only=True)
+    fields["__EVENTTARGET"] = target
+    fields["__EVENTARGUMENT"] = argument
+    if extra:
+        fields.update(extra)
     return fields
 
 
