@@ -154,7 +154,10 @@ def test_parse_gvins_page_handles_nested_tables_pager_and_photo_buttons():
         ("...", "ctl00$MainContent$GVINS", "Page$11"),
     ]
     assert photo_count == 2
-    assert parse_gvins_page("<html></html>", "ls") == ([], [], 0)
+    with pytest.raises(LookupError):
+        parse_gvins_page("<html></html>", "ls")
+    empty_grid = _gvins_page_html("<tr><td colspan='16'>No records</td></tr>")
+    assert parse_gvins_page(empty_grid, "ls") == ([], [], 0)
 
 
 def test_parse_photo_path_extracts_src_and_returns_none_when_absent():
@@ -275,3 +278,32 @@ def test_fetch_gvins_role_guards_repeat_pages_and_max_pages(page):
     rows2, meta2 = fetch_gvins_role(crawler2, "ctl00$GVLS$lnkViewMoreLS", "ls", max_pages=2)
     assert len(rows2) == 2
     assert meta2 == {"pages": 2, "rows": 2, "complete": False, "photo_buttons_p1": 2}
+
+
+def test_fetch_gvins_role_raises_when_gvins_table_is_missing(page):
+    profile_html = _profile_with_view_more(page)
+    expired_p1 = {
+        ("ctl00$MainContent$GVLS$ctl02$lnkViewMoreLS", ""): "<html><body>Session expired</body></html>",
+    }
+    crawler = ac.CascadeCrawler(
+        "https://portal.example/ViewAWCProfile.aspx",
+        BIHAR_ICDS_AWC_PROFILE["controls"],
+        session=_FakeGvinsPortal(profile_html, expired_p1),
+    )
+    with pytest.raises(LookupError):
+        fetch_gvins_role(crawler, "ctl00$MainContent$GVLS$ctl02$lnkViewMoreLS", "ls")
+
+    expired_p2 = {
+        ("ctl00$MainContent$GVLS$ctl02$lnkViewMoreLS", ""): _gvins_page_html(
+            _gvins_row_html("1.", "01/05/2025 10:00 AM", "R1"),
+            pager_links=[("2", "Page$2")],
+        ),
+        ("ctl00$MainContent$GVINS", "Page$2"): "<html><body>Session expired</body></html>",
+    }
+    crawler2 = ac.CascadeCrawler(
+        "https://portal.example/ViewAWCProfile.aspx",
+        BIHAR_ICDS_AWC_PROFILE["controls"],
+        session=_FakeGvinsPortal(profile_html, expired_p2),
+    )
+    with pytest.raises(LookupError):
+        fetch_gvins_role(crawler2, "ctl00$MainContent$GVLS$ctl02$lnkViewMoreLS", "ls")

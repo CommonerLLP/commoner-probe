@@ -261,8 +261,6 @@ def parse_gvins_page(
     inspector: str,
 ) -> tuple[list[dict[str, Any]], list[tuple[str, str, str]], int]:
     """Parse one `GVINS` page, its `Page$` pager links, and photo button count."""
-    if f'id="{GVINS_TABLE}"' not in page and f"id='{GVINS_TABLE}'" not in page:
-        return [], [], 0
     raw_rows = _rows(page, GVINS_TABLE, INSPECTION_COLUMNS)
     rows = [_normalize_inspection_row(row, inspector) for row in raw_rows]
     parser = _TableControlParser(GVINS_TABLE)

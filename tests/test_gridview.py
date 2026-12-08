@@ -214,3 +214,13 @@ def test_walk_pages_multi_page_repeat_guard_and_max_pages():
     )
     assert [r["val"] for r in r3] == ["a", "b"]
     assert m3 == {"pages": 2, "rows": 2, "complete": False}
+
+    empty_next = {("ctl00$GV", "Page$2"): _paged_grid_html([], [])}
+    r4, m4 = gridview.walk_pages(
+        _paged_grid_html(["a"], [("2", "Page$2")]),
+        lambda tgt, arg: empty_next[(tgt, arg)],
+        lambda html: gridview.to_records(*gridview.parse_grid(html)),
+        table_id="ctl00_GV",
+    )
+    assert [r["val"] for r in r4] == ["a"]
+    assert m4 == {"pages": 2, "rows": 1, "complete": False}

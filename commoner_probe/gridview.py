@@ -338,6 +338,7 @@ def walk_pages(
         pages_fetched += 1
         page_rows = list(parse_page(page))
         if not page_rows:
+            complete = False
             break
         sig = tuple(key_fn(row) for row in page_rows)
         if sig == prev_sig:
