@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.28.0 — 2026-12-09
+
+**`aspnet_cascade.parse_awc_label` output changes for `Name-Code` labels.** A
+label with no sector part, such as `Name-1234567890`, used to return no
+match. It now returns the name and the code. Re-run any centre list that
+dropped such labels.
+
+**This release is a MINOR.** It adds functions, constants and one keyword
+argument. Nothing is renamed or removed.
+
+### Added
+
+- **`aangan_profile` full inspection history.** `find_view_more_targets`,
+  `parse_gvins_page`, `fetch_gvins_role` and `fetch_all_gvins` open the "View
+  More" history for each inspector role (LS, CDPO, DPO) and walk every page of
+  the `GVINS` table. Each role returns its page count, row count and a
+  `complete` flag. `parse_photo_path` reads the centre photo path. A missing
+  `GVINS` table raises `LookupError`.
+- **`gridview` paging.** `pager_links`, `next_page_target` and `walk_pages`
+  follow GridView pager postbacks, including `...` links. `walk_pages` stops on
+  a repeated page and flags an empty paged result.
+- **`aspnet` postbacks.** `postback_fields` builds the fields for one
+  WebForms event. `form_fields(..., present_only=True)` sends only the controls
+  on the page, for panel and modal postbacks. The default is unchanged.
+- **`aspnet_cascade.CascadeCrawler.postback`.** Posts one event from the
+  current page state.
+- **`supervisor.PolitePacer` and `supervisor.CircuitBreaker`.** The pacer adds
+  jitter, slows down on long response times and after errors, and can hold
+  requests to an IST night window. The breaker trips after a set number of
+  consecutive failures.
+
 ## 0.27.0 — 2026-11-25
 
 **Snapshot bytes may change on re-run.** Re-run `datamart --refresh`,
