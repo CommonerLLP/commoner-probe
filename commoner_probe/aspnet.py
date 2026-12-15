@@ -160,9 +160,14 @@ def postback_fields(
     *,
     selected: dict[str, str] | None = None,
     extra: dict[str, str] | None = None,
+    drop_empty_selects: bool = False,
 ) -> dict[str, str]:
     """Build a WebForms ``__doPostBack`` payload using only rendered controls."""
     fields = form_fields(page, selected=selected, present_only=True)
+    if drop_empty_selects:
+        for name in list(selects(page)):
+            if fields.get(name) == "":
+                fields.pop(name, None)
     fields["__EVENTTARGET"] = target
     fields["__EVENTARGUMENT"] = argument
     if extra:
@@ -279,3 +284,44 @@ def reseat(build: Callable[[], Any], steps: Iterable[tuple[str, str]]) -> Any:
     for control, value in steps:
         client.select(control, value)
     return client
+
+
+def client_state(value: str, name: str) -> str:
+    """Encode an AjaxControlToolkit ``CascadingDropDown`` ``ClientState`` value."""
+    return f"{value}:::{name}"
+
+
+def all_inputs(page: str) -> dict[str, str]:
+    """Return standard ASP.NET hidden tokens plus extra hidden and text inputs."""
+    fields = hidden_fields(page)
+    for match in re.finditer(r"<input[^>]+>", page, re.I):
+        tag = match.group(0)
+        name_m = re.search(r'name=["\']([^"\']+)["\']', tag, re.I)
+        if not name_m:
+            continue
+        type_m = re.search(r'type=["\']([^"\']+)["\']', tag, re.I)
+        ftype = type_m.group(1).lower() if type_m else "text"
+        if ftype in ("hidden", "text"):
+            val_m = re.search(r'value=["\']([^"\']*)["\']', tag, re.I)
+            fields[name_m.group(1)] = _html.unescape(val_m.group(1)) if val_m else ""
+    return fields
+
+
+def asmx_call(
+    session: Any,
+    asmx_url: str,
+    method: str,
+    payload: dict[str, Any],
+    *,
+    timeout: int = 20,
+) -> list[dict[str, Any]]:
+    """Invoke an ASP.NET ``.asmx`` JSON method and return its ``d`` item list."""
+    resp = session.post(
+        f"{asmx_url.rstrip('/')}/{method}",
+        json=payload,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        timeout=timeout,
+    )
+    if hasattr(resp, "raise_for_status"):
+        resp.raise_for_status()
+    return list(resp.json().get("d") or [])
