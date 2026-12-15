@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.29.0 — 2026-12-15
+
+**This release is a MINOR.** It adds three modules (`awc`, `mp_wcdmis`,
+`telangana_awc`), cookie support on `StdlibSession`, and four `aspnet`
+helpers. Nothing is renamed or removed.
+
+### Added
+
+- **`awc` port (`commoner_probe.awc`).** Adds `AwcRecord`, the
+  runtime-checkable `AwcAdapter` protocol, `write_sha256_manifest`, and
+  `run_awc_harvest` for resumable, zero-PII Anganwadi centre harvesting.
+- **`mp_wcdmis` adapters (`commoner_probe.mp_wcdmis`).** Adds
+  `MpDirectoryAdapter`, `MpProfileAdapter`, and parsers for Madhya Pradesh
+  WCD MIS centre directories and profiles.
+- **`telangana_awc` adapter (`commoner_probe.telangana_awc`).**
+  Adds `TelanganaAwcClient`, `TelanganaLocatorAdapter`, and parsers for
+  Telangana district AWC GPS coordinates and photos.
+- **`http_client.StdlibSession` cookie jar.** Preserves cookies across
+  requests via `http.cookiejar.CookieJar` and exposes `session.cookies`.
+- **`aspnet` helpers.** Adds `drop_empty_selects=False` on
+  `postback_fields`, plus `client_state`, `all_inputs`, and `asmx_call`.
+
 ## 0.28.0 — 2026-12-09
 
 **`aspnet_cascade.parse_awc_label` output changes for `Name-Code` labels.** A
