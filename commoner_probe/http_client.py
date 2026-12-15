@@ -51,6 +51,7 @@ Defaults to $TMPDIR/commoner_probe_http_cache/. Override via COMMONER_CACHE_DIR 
 
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import os
 import random
@@ -502,6 +503,8 @@ class StdlibSession:
         self.headers: dict[str, str] = {"User-Agent": user_agent or USER_AGENT}
         self._user_agent = user_agent or USER_AGENT
         self.rate_limit_sec = rate_limit_sec
+        self._cookie_jar = http.cookiejar.CookieJar()
+        self.cookies = self._cookie_jar
         # None keeps urllib's default, verifying context. Anything else is a
         # caller decision, and verify=False warns so the run log carries it.
         self._ssl_context = _tls_context(verify, ca_bundle)
@@ -559,7 +562,10 @@ class StdlibSession:
         if isinstance(body, str):
             body = body.encode("utf-8")
         req = urllib.request.Request(url, data=body, headers=headers, method=method)
-        handlers: list[Any] = [self._redirect_handler()]
+        handlers: list[Any] = [
+            urllib.request.HTTPCookieProcessor(self._cookie_jar),
+            self._redirect_handler(),
+        ]
         if self._ssl_context is not None:
             handlers.append(urllib.request.HTTPSHandler(context=self._ssl_context))
         opener = urllib.request.build_opener(*handlers)
