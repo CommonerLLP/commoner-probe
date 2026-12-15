@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.30.0 — 2026-12-15
+
+**This release is a MINOR.** It adds the `treasury` port, three state
+treasury adapters (`himkosh`, `koshvani`, `odisha_treasury`), and opt-in
+`legacy_tls` support in `http_client`. Nothing is renamed or removed.
+
+### Added
+
+- **`treasury` port (`commoner_probe.treasury`).** Adds `TreasuryRecord`,
+  the runtime-checkable `TreasuryAdapter` protocol, and
+  `run_treasury_harvest` with atomic gzipped JSONL slices and `MANIFEST.txt`.
+- **`himkosh` adapter (`commoner_probe.himkosh`).** Queries Himachal Pradesh
+  Himkosh ASMX JSON endpoints across financial years with optional CDPO/DDO
+  drill-down.
+- **`koshvani` adapter (`commoner_probe.koshvani`).** Fetches Uttar Pradesh
+  Koshvani `GrantObj.aspx` (with carry-forward grant parsing) and
+  `DDOExp.aspx` across selectable financial years.
+- **`odisha_treasury` adapter (`commoner_probe.odisha_treasury`).** Lists
+  Odisha iFMS DDO codes via `BodyFrame.jsp` and parses monthly DDO
+  allotment and expenditure PDFs.
+- **`legacy_tls` on `http_client`.** Adds opt-in `legacy_tls=False`
+  (`ssl.OP_LEGACY_SERVER_CONNECT`) on `StdlibSession`, `RetrySession`, and
+  `make_session`.
+
 ## 0.29.0 — 2026-12-15
 
 **This release is a MINOR.** It adds three modules (`awc`, `mp_wcdmis`,
