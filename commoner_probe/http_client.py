@@ -343,8 +343,11 @@ class TLSVerificationDisabled(UserWarning):
     """
 
 
-def _tls_context(verify: bool, ca_bundle: str | None) -> ssl.SSLContext | None:
-    """The stdlib context for a verify/ca_bundle pair; ``None`` means the default."""
+def _tls_context(
+    verify: bool, ca_bundle: str | None, *, legacy_tls: bool = False
+) -> ssl.SSLContext | None:
+    """The stdlib context for a verify/ca_bundle/legacy_tls combination."""
+    ctx: ssl.SSLContext | None = None
     if not verify:
         warnings.warn(
             "TLS certificate verification is OFF for this session. Record the "
@@ -354,12 +357,14 @@ def _tls_context(verify: bool, ca_bundle: str | None) -> ssl.SSLContext | None:
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        return ctx
-    if ca_bundle:
+    elif ca_bundle:
         ctx = ssl.create_default_context()
         ctx.load_verify_locations(cafile=ca_bundle)
-        return ctx
-    return None
+    elif legacy_tls:
+        ctx = ssl.create_default_context()
+    if ctx is not None and legacy_tls:
+        ctx.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+    return ctx
 
 
 class ResponseTooLarge(RuntimeError):
@@ -499,6 +504,7 @@ class StdlibSession:
         rate_limit_sec: float = DEFAULT_RATE_LIMIT_SEC,
         verify: bool = True,
         ca_bundle: str | None = None,
+        legacy_tls: bool = False,
     ) -> None:
         self.headers: dict[str, str] = {"User-Agent": user_agent or USER_AGENT}
         self._user_agent = user_agent or USER_AGENT
@@ -507,7 +513,7 @@ class StdlibSession:
         self.cookies = self._cookie_jar
         # None keeps urllib's default, verifying context. Anything else is a
         # caller decision, and verify=False warns so the run log carries it.
-        self._ssl_context = _tls_context(verify, ca_bundle)
+        self._ssl_context = _tls_context(verify, ca_bundle, legacy_tls=legacy_tls)
 
     def get(self, url: str, *, respect_robots: bool = True, **kwargs: Any) -> StdlibResponse:
         return self._request("GET", url, respect_robots=respect_robots, **kwargs)
@@ -632,13 +638,32 @@ if requests is not None:
         """
 
         def __init__(self, rate_limit_sec: float = DEFAULT_RATE_LIMIT_SEC, *, user_agent: str | None = None,
-                     verify: bool = True, ca_bundle: str | None = None) -> None:
+                     verify: bool = True, ca_bundle: str | None = None, legacy_tls: bool = False) -> None:
             self._session = _make_base_session()
             # requests lets REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE override
             # Session.verify, but not a per-request verify. So _request passes
             # an explicit choice on every call.
             self._verify: bool | str | None = None
-            if not verify:
+            if legacy_tls:
+                from requests.adapters import HTTPAdapter
+
+                ssl_ctx = _tls_context(verify, ca_bundle, legacy_tls=True)
+
+                class _LegacyTlsAdapter(HTTPAdapter):
+                    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+                        pool_kwargs["ssl_context"] = ssl_ctx
+                        return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
+
+                    def proxy_manager_for(self, proxy, **proxy_kwargs):
+                        proxy_kwargs["ssl_context"] = ssl_ctx
+                        return super().proxy_manager_for(proxy, **proxy_kwargs)
+
+                self._session.mount("https://", _LegacyTlsAdapter())
+                if not verify:
+                    self._verify = False
+                elif ca_bundle:
+                    self._verify = ca_bundle
+            elif not verify:
                 _tls_context(False, None)  # the warning; requests needs only the flag
                 self._verify = False
             elif ca_bundle:
@@ -747,9 +772,9 @@ if requests is not None:
             return getattr(self._session, name)
 
     def make_session(rate_limit_sec: float = DEFAULT_RATE_LIMIT_SEC, *, user_agent: str | None = None,
-                     verify: bool = True, ca_bundle: str | None = None) -> RetrySession:
+                     verify: bool = True, ca_bundle: str | None = None, legacy_tls: bool = False) -> RetrySession:
         return RetrySession(rate_limit_sec=rate_limit_sec, user_agent=user_agent,
-                            verify=verify, ca_bundle=ca_bundle)
+                            verify=verify, ca_bundle=ca_bundle, legacy_tls=legacy_tls)
 
 else:
     # Stdlib fallback. Same SSRF guard, robots check and rate limit as
@@ -760,6 +785,6 @@ else:
     requests = types.SimpleNamespace(Session=StdlibSession)  # type: ignore[assignment]
 
     def make_session(rate_limit_sec: float = DEFAULT_RATE_LIMIT_SEC, *, user_agent: str | None = None,  # type: ignore[misc]
-                     verify: bool = True, ca_bundle: str | None = None) -> StdlibSession:
+                     verify: bool = True, ca_bundle: str | None = None, legacy_tls: bool = False) -> StdlibSession:
         return StdlibSession(user_agent=user_agent, rate_limit_sec=rate_limit_sec,
-                             verify=verify, ca_bundle=ca_bundle)
+                             verify=verify, ca_bundle=ca_bundle, legacy_tls=legacy_tls)
