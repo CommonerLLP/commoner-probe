@@ -143,6 +143,17 @@ response-time and throttle counters, because a worker exit is not a throttle
 signal — a worker exits for many reasons, and backing off on an exit means
 backing off against a bug.
 
+A source can also stop answering for a while. One stall stopped a multi-week
+run for about a day, because the breaker only knew how to stop and recovery was
+left to each caller. So the supervisor now waits a stall out by default. When
+consecutive failures open the breaker, one worker re-fetches a task the ledger
+already holds as complete. **That positive control separates a stalled source
+from bad tasks:** both look the same from inside the failing tasks. If the
+control fails, the tasks get their attempts back and the supervisor asks again
+after each cool-down. If it succeeds, the failures stand. A run that publishes
+nothing within the stall limit raises `SourceStalled`, with its unfinished
+tasks still pending.
+
 ---
 
 ## What the library is not

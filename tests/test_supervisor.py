@@ -24,6 +24,7 @@ from commoner_probe.supervisor import (
     LeaseLost,
     Pacer,
     PolitePacer,
+    SourceStalled,
     Supervisor,
     Task,
     TaskStore,
@@ -426,3 +427,290 @@ def test_circuit_breaker_resets_and_trips_at_threshold():
     assert exc_info.value.consecutive_errors == 12
     assert exc_info.value.threshold == 12
     assert exc_info.value.exit_code == 2
+
+
+# ── a source that stops answering ─────────────────────────────────────────
+
+
+class _Source:
+    """A portal that goes down after `healthy` tasks and returns after `refusals`.
+
+    `refusals=None` never returns. Keys in `bad` fail whether it is up or down.
+    """
+
+    def __init__(self, healthy: int, refusals: int | None = None,
+                 bad: set[str] | None = None, up: bool = False):
+        self.healthy = healthy
+        self.refusals = refusals
+        self.bad = bad or set()
+        self.up = up
+        self.served = 0
+        self.refused: list[tuple[str, float]] = []
+        self.sessions = 0
+        self.lock = threading.Lock()
+
+    def ask(self, key: str) -> None:
+        with self.lock:
+            down = not self.up and self.served >= self.healthy and (
+                self.refusals is None or len(self.refused) < self.refusals)
+            if down:
+                self.refused.append((key, time.monotonic()))
+                raise TimeoutError("read timed out")
+            if key in self.bad:
+                raise ValueError("bad task")
+            self.served += 1
+
+    def session(self, owner: str):
+        self.sessions += 1
+        source = self
+
+        class _Session:
+            def records(self, task, pacer):
+                source.ask(task.key)
+                yield {"record_id": task.key}
+
+        return _Session()
+
+
+def _stall_run(tmp_path, source, tasks=20, workers=2, threshold=4, **options):
+    store = TaskStore(tmp_path / "state.db")
+    store.seed(_tasks(tasks))
+    log: list[str] = []
+    options.setdefault("cooldown_seconds", 0.02)
+    supervisor = Supervisor(store, tmp_path / "out", source.session, workers=workers,
+                            pace_seconds=0, lease_seconds=60,
+                            breaker=CircuitBreaker(threshold), log=log.append, **options)
+    return store, supervisor, log
+
+
+def test_stall_recovery_is_on_without_asking(tmp_path):
+    """A caller that passes nothing must be covered. The stall that prompted
+    this stopped a run for a day because recovery was the caller's job."""
+    supervisor = Supervisor(TaskStore(tmp_path / "s.db"), tmp_path / "out",
+                            lambda owner: _Fetcher(owner))
+
+    assert supervisor.breaker.threshold == 12
+    assert supervisor.cooldown_seconds == 600
+    assert supervisor.stall_limit_seconds == 12 * 3600
+
+
+def test_a_stall_is_waited_out_and_costs_no_task_an_attempt(tmp_path):
+    source = _Source(healthy=5, refusals=9)
+    store, supervisor, log = _stall_run(tmp_path, source)
+
+    summary = supervisor.run()
+
+    assert summary["complete"] == 20
+    assert summary["failed"] == 0
+    assert {row["attempts"] for row in store.rows()} == {1}
+    assert any("resuming" in line for line in log)
+    assert validate_final_outputs(tmp_path / "out")["duplicate_records"] == 0
+
+
+def test_a_stall_before_the_first_success_is_waited_out_too(tmp_path):
+    """No completed task exists, so a pending one has to do the asking."""
+    store, supervisor, _ = _stall_run(tmp_path, _Source(healthy=0, refusals=8))
+
+    assert supervisor.run()["complete"] == 20
+    assert {row["attempts"] for row in store.rows()} == {1}
+
+
+def test_a_source_that_never_returns_raises_and_fails_no_task(tmp_path):
+    """Returning a summary here would show `failed == 0`, which a caller reads
+    as a clean finish."""
+    store, supervisor, _ = _stall_run(tmp_path, _Source(healthy=5),
+                                      stall_limit_seconds=0.1)
+
+    with pytest.raises(SourceStalled) as caught:
+        supervisor.run()
+
+    assert caught.value.summary["pending"] == 15
+    assert caught.value.summary["failed"] == caught.value.summary["running"] == 0
+    assert isinstance(caught.value.last_error, TimeoutError)
+    assert {row["attempts"] for row in store.rows("pending")} == {0}
+    assert list((tmp_path / "out").glob("*.part")) == []
+
+
+def test_a_stalled_run_resumes_in_a_new_process(tmp_path):
+    _, supervisor, _ = _stall_run(tmp_path, _Source(healthy=5), stall_limit_seconds=0)
+    with pytest.raises(SourceStalled):
+        supervisor.run()
+
+    _, again, _ = _stall_run(tmp_path, _Source(healthy=0, up=True))
+    assert again.run()["complete"] == 20
+
+
+def test_a_late_success_does_not_restart_a_run_that_gave_up(tmp_path):
+    """One worker gives up while another still holds a task from before the
+    stall. Its publish closes the breaker, and it must not claim again."""
+    gave_up = threading.Event()
+    asked: list[str] = []
+
+    class _Late:
+        def __init__(self, owner):
+            pass
+
+        def records(self, task, pacer):
+            if task.key == "T000" and not gave_up.is_set():
+                gave_up.wait(5)
+                yield {"record_id": task.key}
+                return
+            asked.append(task.key)
+            raise TimeoutError("read timed out")
+
+    store = TaskStore(tmp_path / "state.db")
+    store.seed(_tasks(5))
+
+    def log(line):
+        if "stopping" in line:
+            threading.Timer(0.05, gave_up.set).start()
+
+    supervisor = Supervisor(store, tmp_path / "out", _Late, workers=2, pace_seconds=0,
+                            breaker=CircuitBreaker(2), stall_limit_seconds=0, log=log)
+    with pytest.raises(SourceStalled) as caught:
+        supervisor.run()
+
+    assert caught.value.summary["complete"] == 1
+    assert len(asked) == 3, "two failures and one control, then nothing"
+    assert {row["attempts"] for row in store.rows("pending")} == {0}
+
+
+def test_one_worker_asks_during_a_stall(tmp_path):
+    """Six workers retrying a struggling portal is six times the load on it."""
+    source = _Source(healthy=0)
+    _, supervisor, log = _stall_run(tmp_path, source, workers=6, threshold=4,
+                                    cooldown_seconds=0.1, stall_limit_seconds=0.45)
+    with pytest.raises(SourceStalled):
+        supervisor.run()
+
+    controls = [line for line in log if line.startswith("control task")]
+    in_hand = len(source.refused) - len(controls)
+    assert in_hand <= 4 + 5, "workers kept claiming after the breaker opened"
+    asked = [at for _, at in source.refused[-3:]]
+    assert all(later - earlier >= 0.09 for earlier, later in zip(asked, asked[1:]))
+
+
+def test_bad_tasks_on_a_healthy_source_still_retire(tmp_path):
+    """Contiguous bad tasks open the breaker as a stall does. The control task
+    tells them apart, so they spend their attempts and the run finishes."""
+    bad = {f"T{index:03d}" for index in range(5, 11)}
+    store, supervisor, _ = _stall_run(tmp_path, _Source(healthy=0, up=True, bad=bad),
+                                      workers=1, threshold=4)
+    summary = supervisor.run()
+
+    assert summary["complete"] == 14
+    assert summary["failed"] == 6
+    assert {row["attempts"] for row in store.rows("failed")} == {3}
+
+
+def test_a_stall_reopens_a_task_it_had_already_retired(tmp_path):
+    """One worker retries the same task first, so a stall can spend all of its
+    attempts before the breaker opens."""
+    store, supervisor, _ = _stall_run(tmp_path, _Source(healthy=3, refusals=7),
+                                      workers=1, threshold=5)
+    summary = supervisor.run()
+
+    assert summary["failed"] == 0
+    assert summary["complete"] == 20
+    assert {row["attempts"] for row in store.rows()} == {1}
+
+
+def test_a_fetcher_reports_failures_inside_one_task(tmp_path):
+    """A task can hold hundreds of requests. The shared breaker opens inside
+    the first one instead of after twelve of them."""
+    breaker = CircuitBreaker(threshold=3)
+    down = [True]
+    calls = []
+
+    class _Reporting:
+        def __init__(self, owner):
+            pass
+
+        def records(self, task, pacer):
+            for index in range(50):
+                calls.append(task.key)
+                if down[0]:
+                    if len(calls) > 6:
+                        down[0] = False
+                    breaker.record_failure(TimeoutError("read timed out"))
+                    continue
+                breaker.record_success()
+                yield {"record_id": f"{task.key}#{index}"}
+
+    store = TaskStore(tmp_path / "state.db")
+    store.seed(_tasks(2))
+    summary = Supervisor(store, tmp_path / "out", _Reporting, workers=1,
+                         pace_seconds=0, breaker=breaker,
+                         cooldown_seconds=0.01).run()
+
+    assert summary["complete"] == 2
+    assert summary["rows_written"] == 100
+    assert {row["attempts"] for row in store.rows()} == {1}
+
+
+def test_workers_get_a_new_session_after_a_stall(tmp_path):
+    """The portal session is usually dead by then."""
+    source = _Source(healthy=5, refusals=5)
+    _, supervisor, _ = _stall_run(tmp_path, source, workers=1)
+    supervisor.run()
+
+    controls = supervisor._controls_tried
+    assert source.sessions == 1 + controls + 1
+
+
+def test_a_known_good_task_that_returns_nothing_is_not_an_answer(tmp_path):
+    """Portals fail with an empty page as often as with an error."""
+    store = TaskStore(tmp_path / "state.db")
+    store.seed(_tasks(1))
+    Supervisor(store, tmp_path / "out", lambda owner: _Fetcher(owner),
+               workers=1, pace_seconds=0).run()
+
+    supervisor = Supervisor(store, tmp_path / "out",
+                            lambda owner: _Fetcher(owner, rows=0))
+    assert supervisor._source_answers("owner") is False
+
+
+def test_a_task_claimed_before_a_failure_does_not_excuse_it(tmp_path):
+    """It began while the source was up and published after the source went
+    down. The failure in between still belongs to the stall."""
+    store = TaskStore(tmp_path / "state.db")
+    store.seed(_tasks(1))
+    supervisor = Supervisor(store, tmp_path / "out", lambda owner: _Fetcher(owner))
+    before = time.monotonic()
+    store.claim("a", 60)
+    store.fail("T000", "a", TimeoutError("read timed out"), 3)
+    supervisor._record_failure("T000", TimeoutError("read timed out"))
+
+    supervisor._record_publish(before)
+    supervisor._refund_failures()
+    assert store.rows()[0]["attempts"] == 0
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_deliberate_exit_during_a_stall_does_not_hang_the_others(tmp_path):
+    """An adapter exits when the source header changes."""
+    class _Changed:
+        def __init__(self, owner):
+            pass
+
+        def records(self, task, pacer):
+            if supervisor.breaker.tripped:
+                raise SystemExit(3)
+            raise TimeoutError("read timed out")
+            yield
+
+    store = TaskStore(tmp_path / "state.db")
+    store.seed(_tasks(20))
+    supervisor = Supervisor(store, tmp_path / "out", _Changed, workers=3,
+                            pace_seconds=0, breaker=CircuitBreaker(3))
+    runner = threading.Thread(target=supervisor.run, daemon=True)
+    runner.start()
+    runner.join(timeout=10)
+    assert not runner.is_alive()
+
+
+@pytest.mark.parametrize("option", ["cooldown_seconds", "stall_limit_seconds"])
+def test_stall_settings_must_not_be_negative(tmp_path, option):
+    with pytest.raises(ValueError):
+        Supervisor(TaskStore(tmp_path / "s.db"), tmp_path / "out",
+                   lambda owner: _Fetcher(owner), **{option: -1})

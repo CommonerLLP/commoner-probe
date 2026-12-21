@@ -12,7 +12,7 @@ exceeded the host's memory and the kernel killed a Python process at 190,328
 KiB RSS. **The probe recorded zero throttle errors: the portal was not the
 constraint, the process model was.**
 
-Five contracts, and the fifth is the one that bites.
+Six contracts, and the fifth is the one that bites.
 
 1. Load the registry once. Run several stateful sessions as threads in one
    process.
@@ -23,6 +23,12 @@ Five contracts, and the fifth is the one that bites.
 5. **Read progress from the ledger and the finalized files alone. An active
    file is never completion evidence.** A status check that lists output files
    reports work as done while it is still being written.
+6. **Wait out a source that stops answering, then carry on.** After a run of
+   consecutive failures the workers stop claiming. One of them re-fetches a
+   task the ledger already holds as complete. If that known-good task fails
+   too, the source is at fault: the tasks get their attempts back, and the
+   supervisor asks again after each cool-down. If it succeeds, the tasks are
+   at fault and their failures stand. See :meth:`Supervisor._recover`.
 
 **The supervisor knows nothing about any portal.** A :class:`Fetcher` receives
 one task and one paced session and yields records. It owns its field mapping,
@@ -52,6 +58,7 @@ from typing import Any, Callable, Iterable, Protocol
 
 __all__ = [
     "Task", "Pacer", "PolitePacer", "CircuitBreaker", "CircuitBreakerTripped",
+    "SourceStalled",
     "Fetcher", "TaskStore", "AtomicWriter", "Supervisor",
     "validate_final_outputs", "LeaseLost",
 ]
@@ -119,8 +126,29 @@ class CircuitBreakerTripped(RuntimeError):
         super().__init__(msg)
 
 
+class SourceStalled(RuntimeError):
+    """The source did not recover within the stall limit. The run is resumable.
+
+    Raised, not returned. Unfinished tasks are ``pending`` and none of them is
+    ``failed``, so a caller that checks only for failures would read a stalled
+    run as a finished one.
+    """
+
+    def __init__(self, waited_seconds: float, summary: dict[str, int],
+                 last_error: BaseException | None = None) -> None:
+        self.waited_seconds = waited_seconds
+        self.summary = summary
+        self.last_error = last_error
+        super().__init__(
+            f"source stalled for {waited_seconds:.0f}s with "
+            f"{summary.get('pending', 0)} task(s) pending: {last_error}")
+
+
 class CircuitBreaker:
-    """Track consecutive errors and abort when failures exceed threshold."""
+    """Track consecutive errors and abort when failures exceed threshold.
+
+    Safe to share between worker threads.
+    """
 
     def __init__(self, threshold: int = 12, *, exit_code: int = 2) -> None:
         if threshold < 1:
@@ -128,20 +156,28 @@ class CircuitBreaker:
         self.threshold = threshold
         self.exit_code = exit_code
         self.consecutive_errors = 0
+        self._lock = threading.Lock()
+
+    @property
+    def tripped(self) -> bool:
+        return self.consecutive_errors >= self.threshold
 
     def record_success(self) -> None:
-        self.consecutive_errors = 0
+        with self._lock:
+            self.consecutive_errors = 0
 
     def record_failure(self, error: BaseException | None = None) -> int:
-        self.consecutive_errors += 1
-        if self.consecutive_errors >= self.threshold:
+        with self._lock:
+            self.consecutive_errors += 1
+            count = self.consecutive_errors
+        if count >= self.threshold:
             raise CircuitBreakerTripped(
-                self.consecutive_errors,
+                count,
                 self.threshold,
                 exit_code=self.exit_code,
                 last_error=error,
             )
-        return self.consecutive_errors
+        return count
 
 
 class PolitePacer(Pacer):
@@ -400,6 +436,42 @@ class TaskStore:
                  task_key, owner))
         return status
 
+    def refund(self, task_keys: Iterable[str]) -> None:
+        """Give back one attempt per key, and reopen a task it had retired.
+
+        For failures the source caused. A key listed twice gets two back.
+        """
+        now = time.time()
+        with self._connect() as connection:
+            connection.executemany(
+                "UPDATE tasks SET attempts = MAX(attempts - 1, 0), updated_at = ?, "
+                "status = CASE status WHEN 'failed' THEN 'pending' ELSE status END "
+                "WHERE task_key = ? AND status != 'complete'",
+                [(now, key) for key in task_keys])
+
+    def control_task(self, index: int) -> tuple[Task, bool] | None:
+        """``(task, known_good)`` to test the source with, or None if no task fits.
+
+        A completed task that produced rows is a positive control: it worked
+        before, so a failure now is the source's. A run with no such task has
+        only pending ones to ask with. ``index`` rotates through the
+        candidates, so one bad task cannot answer for the source every time.
+        """
+        for where, order, known_good in (
+                ("status = 'complete' AND rows_written > 0", "updated_at DESC", True),
+                ("status = 'pending'", "task_key", False)):
+            with self._connect() as connection:
+                count = connection.execute(
+                    f"SELECT COUNT(*) FROM tasks WHERE {where}").fetchone()[0]
+                if count:
+                    row = connection.execute(
+                        f"SELECT * FROM tasks WHERE {where} "
+                        f"ORDER BY {order}, task_key LIMIT 1 OFFSET ?",
+                        (index % count,)).fetchone()
+                    if row is not None:
+                        return _task_from_row(row), known_good
+        return None
+
     def summary(self) -> dict[str, int]:
         """Counts by status, plus the totals. Read from the ledger, never from
         the output directory."""
@@ -481,15 +553,32 @@ class AtomicWriter:
 
 
 class Supervisor:
-    """Run bounded stateful workers as threads inside one process."""
+    """Run bounded stateful workers as threads inside one process.
+
+    A source that stops answering is waited out by default. A fetcher whose
+    tasks hold many requests should report each one to :attr:`breaker` and let
+    :class:`CircuitBreakerTripped` propagate, so a stall shows within one task.
+    A fetcher that reports nothing is still covered: every failed task counts
+    as one failure and every published task as one success.
+
+    ``cooldown_seconds`` is the wait between tests of a stalled source.
+    ``stall_limit_seconds`` is how long a run may go without a published task
+    after the breaker trips. Past it, :meth:`run` raises :class:`SourceStalled`.
+    At 0 the run stops at the first confirmed stall.
+    """
 
     def __init__(self, store: TaskStore, output_root: Path,
                  fetcher_factory: Callable[[str], Fetcher], *,
                  workers: int = 3, pace_seconds: float = 1.0,
                  lease_seconds: float = 300.0, max_attempts: int = 3,
+                 breaker: CircuitBreaker | None = None,
+                 cooldown_seconds: float = 600.0,
+                 stall_limit_seconds: float = 12 * 3600.0,
                  log=None) -> None:
         if workers < 1:
             raise ValueError("workers must be positive")
+        if cooldown_seconds < 0 or stall_limit_seconds < 0:
+            raise ValueError("cooldown_seconds and stall_limit_seconds must not be negative")
         self.store = store
         self.writer = AtomicWriter(output_root)
         self.fetcher_factory = fetcher_factory
@@ -503,6 +592,18 @@ class Supervisor:
         #: the session that met it, never inferred from a worker exit.
         self.counters: Counter[str] = Counter()
         self._counters_lock = threading.Lock()
+        self.breaker = breaker if breaker is not None else CircuitBreaker()
+        self.cooldown_seconds = cooldown_seconds
+        self.stall_limit_seconds = stall_limit_seconds
+        # Everything below is guarded by the gate.
+        self._gate = threading.Condition()
+        self._recovering = False
+        self._source_down = False
+        self._gave_up = False
+        self._tripped_at: float | None = None
+        self._unpublished_failures: list[tuple[float, str]] = []
+        self._last_error: BaseException | None = None
+        self._controls_tried = 0
 
     def log(self, msg: str) -> None:
         if self._log:
@@ -522,12 +623,22 @@ class Supervisor:
             thread.start()
         for thread in threads:
             thread.join()
-        return self.store.summary()
+        summary = self.store.summary()
+        if self._gave_up:
+            waited = time.monotonic() - (self._tripped_at or time.monotonic())
+            raise SourceStalled(waited, summary, self._last_error)
+        return summary
 
     def _worker(self, owner: str) -> None:
         fetcher = self.fetcher_factory(owner)
         pacer = Pacer(self.pace_seconds)
         while True:
+            if self._recovering or self._gave_up or self.breaker.tripped:
+                self._collect(fetcher)
+                if not self._recover(owner):
+                    return
+                # A portal session rarely outlives the stall that stopped it.
+                fetcher = self.fetcher_factory(owner)
             task = self.store.claim(owner, self.lease_seconds)
             if task is None:
                 self._collect(fetcher)
@@ -536,12 +647,14 @@ class Supervisor:
             # the failure happens. Reading it off a return value means never
             # reading it on the path that needs it.
             part_path, _ = self.writer.paths(task, owner)
+            claimed_at = time.monotonic()
             try:
                 part_path, final_path, rows, digest = self.writer.write_partial(
                     task, owner, fetcher.records(task, pacer),
                     heartbeat=lambda: self.store.heartbeat(
                         task.key, owner, self.lease_seconds))
                 self.store.publish(task.key, owner, rows, part_path, final_path, digest)
+                self._record_publish(claimed_at)
                 self.log(f"{owner} published {task.key} rows={rows}")
             except BaseException as error:  # noqa: BLE001
                 # The part file goes with the failure. The prototype removed
@@ -551,9 +664,133 @@ class Supervisor:
                 part_path.unlink(missing_ok=True)
                 status = self.store.fail(task.key, owner, error, self.max_attempts)
                 self.log(f"{owner} {status} {task.key}: {type(error).__name__}: {error}")
+                self._record_failure(task.key, error)
                 if isinstance(error, (KeyboardInterrupt, SystemExit)):
                     self._collect(fetcher)
                     raise
+
+    def _record_publish(self, claimed_at: float) -> None:
+        self.breaker.record_success()
+        with self._gate:
+            # A task claimed before a failure and published after it does not
+            # show that the source was up when that failure happened.
+            self._unpublished_failures = [
+                (at, key) for at, key in self._unpublished_failures if at >= claimed_at]
+            if not (self._recovering or self._gave_up):
+                self._tripped_at = None
+
+    def _record_failure(self, task_key: str, error: BaseException) -> None:
+        # A lost lease and a deliberate exit say nothing about the source.
+        if isinstance(error, (LeaseLost, KeyboardInterrupt, SystemExit)):
+            return
+        if not isinstance(error, CircuitBreakerTripped):
+            try:
+                self.breaker.record_failure(error)
+            except CircuitBreakerTripped:
+                pass
+        with self._gate:
+            self._last_error = error
+            self._unpublished_failures.append((time.monotonic(), task_key))
+            if self._source_down:
+                self._refund_failures()
+
+    def _refund_failures(self) -> None:
+        self.store.refund(key for _, key in self._unpublished_failures)
+        self._unpublished_failures.clear()
+
+    def _recover(self, owner: str) -> bool:
+        """Park until the source answers. False when the run must stop.
+
+        The first worker here tests the source. The others wait for its answer,
+        so a stalled portal gets one request sequence per cool-down and not one
+        per worker.
+        """
+        with self._gate:
+            if self._recovering:
+                while self._recovering:
+                    self._gate.wait()
+                return not self._gave_up
+            if self._gave_up:
+                return False
+            if not self.breaker.tripped:
+                return True
+            self._recovering = True
+            # A second trip with nothing published since the first is not a
+            # fresh stall, so it waits before it asks.
+            ask_first = self._tripped_at is None
+            if ask_first:
+                self._tripped_at = time.monotonic()
+            tripped_at = self._tripped_at
+        self.log(f"circuit breaker open after {self.breaker.consecutive_errors} "
+                 f"consecutive failure(s): {self._last_error}")
+        answered = False
+        gave_up = False
+        try:
+            while True:
+                if not ask_first:
+                    time.sleep(self.cooldown_seconds)
+                ask_first = False
+                answered = self._source_answers(owner)
+                if answered:
+                    break
+                with self._gate:
+                    self._source_down = True
+                    self._refund_failures()
+                waited = time.monotonic() - tripped_at
+                gave_up = waited >= self.stall_limit_seconds
+                if gave_up:
+                    self.log(f"source still down after {waited:.0f}s; stopping")
+                    break
+                self.log(f"source down for {waited:.0f}s; next test in "
+                         f"{self.cooldown_seconds:.0f}s")
+        except BaseException:
+            # The adapter chose to exit. The next worker asks at once, so it
+            # meets the same exit now and not after a cool-down.
+            with self._gate:
+                self._tripped_at = None
+            raise
+        finally:
+            with self._gate:
+                if answered:
+                    self.breaker.record_success()
+                    self._unpublished_failures.clear()
+                self._gave_up = gave_up
+                # Once the run gives up, a task still in hand fails against
+                # the same stall, so it gets its attempt back too.
+                self._source_down = gave_up
+                self._recovering = False
+                self._gate.notify_all()
+        if answered:
+            self.log(f"source answers after {time.monotonic() - tripped_at:.0f}s; resuming")
+        return answered
+
+    def _source_answers(self, owner: str) -> bool:
+        """Fetch the first record of a control task and throw it away."""
+        control = self.store.control_task(self._controls_tried)
+        self._controls_tried += 1
+        if control is None:
+            return True
+        task, known_good = control
+        fetcher = None
+        try:
+            fetcher = self.fetcher_factory(owner)
+            records = iter(fetcher.records(task, Pacer(self.pace_seconds)))
+            got_record = next(records, None) is not None
+            close = getattr(records, "close", None)
+            if close is not None:
+                close()
+        except Exception as error:  # noqa: BLE001 - any failure means "not yet"
+            self._last_error = error
+            self.log(f"control task {task.key} failed: {type(error).__name__}: {error}")
+            return False
+        finally:
+            if fetcher is not None:
+                self._collect(fetcher)
+        if known_good and not got_record:
+            self._last_error = LookupError(f"control task {task.key} returned no records")
+            self.log(str(self._last_error))
+            return False
+        return True
 
     def _collect(self, fetcher: Fetcher) -> None:
         """Fold one finished worker's counters into the run's.

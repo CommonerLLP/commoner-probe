@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+**`Supervisor.run()` now waits out a stalled source, and can raise
+`SourceStalled`.** After 12 consecutive failures, the workers pause for up to 12
+hours. They no longer spend task attempts during a stall. Callers that need the run to end
+sooner set `stall_limit_seconds`.
+
+### Added
+
+- **Stall recovery in `supervisor.Supervisor`, on by default.** One worker
+  re-fetches a completed task to tell a stalled source from bad tasks, then
+  asks again after each `cooldown_seconds`. Tasks that a stall interrupted get
+  their attempts back. New arguments: `breaker`, `cooldown_seconds` and
+  `stall_limit_seconds`.
+- **`supervisor.SourceStalled`.** Raised when the source does not recover
+  within the limit. Unfinished tasks stay pending, so a later run resumes them.
+- **`TaskStore.refund` and `TaskStore.control_task`.**
+
+### Changed
+
+- **`CircuitBreaker` is safe to share between threads** and has a `tripped`
+  property. A fetcher can report each failed request to the supervisor's
+  breaker and let `CircuitBreakerTripped` propagate.
+
 ## 0.30.0 — 2026-12-15
 
 **This release is a MINOR.** It adds the `treasury` port, three state
