@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.31.0 — 2026-12-21
 
 **`Supervisor.run()` now waits out a stalled source, and can raise
 `SourceStalled`.** After 12 consecutive failures, the workers pause for up to 12
-hours. They no longer spend task attempts during a stall. Callers that need the run to end
-sooner set `stall_limit_seconds`.
+hours. They no longer spend task attempts during a stall. Callers that need the
+run to end sooner set `stall_limit_seconds`.
+
+This release is a MINOR. It adds stall recovery to `supervisor`. Nothing is
+renamed or removed.
 
 ### Added
 
