@@ -121,3 +121,18 @@ def test_run_awc_harvest_port_and_circuit_breaker(tmp_path: Path):
         session_factory=lambda: object(),
     )
     assert res_bad["circuit_breaker_tripped"] is True
+
+
+def test_run_awc_harvest_refunds_the_attempts_a_stall_cost(tmp_path: Path):
+    """The default stops at the first confirmed stall, without retiring tasks."""
+    res = run_awc_harvest(
+        _SyntheticAwcAdapter(fail=True),
+        tmp_path / "fail",
+        workers=1,
+        rate_limit_sec=0.0,
+        circuit_breaker_threshold=2,
+        session_factory=lambda: object(),
+    )
+    assert res["circuit_breaker_tripped"] is True
+    assert res["summary"]["failed"] == 0
+    assert res["summary"]["attempts"] == 0
