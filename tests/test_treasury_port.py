@@ -106,3 +106,18 @@ def test_run_treasury_harvest_writes_manifest_and_trips_breaker(tmp_path: Path):
         session_factory=lambda: SimpleNamespace(),
     )
     assert res_fail["circuit_breaker_tripped"] is True
+
+
+def test_run_treasury_harvest_refunds_the_attempts_a_stall_cost(tmp_path: Path):
+    """The default stops at the first confirmed stall, without retiring tasks."""
+    res = run_treasury_harvest(
+        _SyntheticTreasuryAdapter(fail=True),
+        tmp_path / "fail",
+        workers=1,
+        rate_limit_sec=0.0,
+        circuit_breaker_threshold=2,
+        session_factory=lambda: SimpleNamespace(),
+    )
+    assert res["circuit_breaker_tripped"] is True
+    assert res["summary"]["failed"] == 0
+    assert res["summary"]["attempts"] == 0

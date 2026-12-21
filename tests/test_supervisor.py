@@ -586,7 +586,8 @@ def test_one_worker_asks_during_a_stall(tmp_path):
     controls = [line for line in log if line.startswith("control task")]
     in_hand = len(source.refused) - len(controls)
     assert in_hand <= 4 + 5, "workers kept claiming after the breaker opened"
-    asked = [at for _, at in source.refused[-3:]]
+    # The last wait is cut short by the stall limit, so leave it out.
+    asked = [at for _, at in source.refused[-4:-1]]
     assert all(later - earlier >= 0.09 for earlier, later in zip(asked, asked[1:]))
 
 
@@ -714,3 +715,54 @@ def test_stall_settings_must_not_be_negative(tmp_path, option):
     with pytest.raises(ValueError):
         Supervisor(TaskStore(tmp_path / "s.db"), tmp_path / "out",
                    lambda owner: _Fetcher(owner), **{option: -1})
+
+
+def test_a_cold_run_that_retired_every_task_still_tests_the_source(tmp_path):
+    """No completed task and no pending one: only failed tasks can ask."""
+    store, supervisor, _ = _stall_run(tmp_path, _Source(healthy=0), tasks=4,
+                                      workers=1, threshold=12, stall_limit_seconds=0)
+
+    with pytest.raises(SourceStalled) as caught:
+        supervisor.run()
+
+    assert caught.value.summary["failed"] == 0
+    assert caught.value.summary["pending"] == 4
+    assert {row["attempts"] for row in store.rows()} == {0}
+
+
+def test_a_trip_from_an_adapter_breaker_opens_the_supervisor_breaker(tmp_path):
+    """An adapter may keep its own breaker. Its trips still count here."""
+    own = CircuitBreaker(threshold=2)
+
+    class _OwnBreaker:
+        def __init__(self, owner):
+            pass
+
+        def records(self, task, pacer):
+            if own.tripped:
+                raise CircuitBreakerTripped(own.threshold, own.threshold)
+            own.record_failure(TimeoutError("read timed out"))
+            raise TimeoutError("read timed out")
+            yield
+
+    store = TaskStore(tmp_path / "state.db")
+    store.seed(_tasks(20))
+    supervisor = Supervisor(store, tmp_path / "out", _OwnBreaker, workers=1,
+                            pace_seconds=0, breaker=CircuitBreaker(4),
+                            stall_limit_seconds=0)
+    with pytest.raises(SourceStalled) as caught:
+        supervisor.run()
+
+    assert caught.value.summary["failed"] == 0
+    assert {row["attempts"] for row in store.rows()} == {0}
+
+
+def test_the_stall_limit_caps_the_cool_down(tmp_path):
+    """A one-second limit must not wait out a ten-minute cool-down."""
+    _, supervisor, _ = _stall_run(tmp_path, _Source(healthy=0), workers=1,
+                                  cooldown_seconds=600, stall_limit_seconds=0.2)
+    started = time.monotonic()
+    with pytest.raises(SourceStalled):
+        supervisor.run()
+
+    assert time.monotonic() - started < 5

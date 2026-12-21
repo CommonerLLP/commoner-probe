@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol, runtime_checkable
@@ -12,8 +11,8 @@ from .awc import write_sha256_manifest
 from .http_client import make_session
 from .supervisor import (
     CircuitBreaker,
-    CircuitBreakerTripped,
     PolitePacer,
+    SourceStalled,
     Supervisor,
     Task,
     TaskStore,
@@ -98,16 +97,12 @@ class _TreasuryFetcher:
         session_factory: Callable[[], Any],
         pacer: PolitePacer,
         breaker: CircuitBreaker,
-        breaker_lock: threading.Lock,
-        abort_event: threading.Event,
     ) -> None:
         self._adapter = adapter
         self._session_factory = session_factory
         self._session: Any | None = None
         self._pacer = pacer
         self._breaker = breaker
-        self._breaker_lock = breaker_lock
-        self._abort_event = abort_event
         self._rows = 0
 
     def _get_session(self) -> Any:
@@ -116,26 +111,16 @@ class _TreasuryFetcher:
         return self._session
 
     def records(self, task: Task, pacer: Any) -> Iterable[dict[str, Any]]:  # noqa: ARG002
-        if self._abort_event.is_set():
-            raise CircuitBreakerTripped(
-                self._breaker.threshold,
-                self._breaker.threshold,
-                exit_code=self._breaker.exit_code,
-            )
         try:
             items = self._adapter.fetch_task(self._get_session(), task, pacer=self._pacer)
         except Exception as exc:
             self._session = None
             self._pacer.backoff_on_error()
-            with self._breaker_lock:
-                try:
-                    self._breaker.record_failure(exc)
-                except CircuitBreakerTripped:
-                    self._abort_event.set()
-                    raise
+            # Raises CircuitBreakerTripped at the threshold. The supervisor
+            # shares this breaker and handles the stall.
+            self._breaker.record_failure(exc)
             raise
-        with self._breaker_lock:
-            self._breaker.record_success()
+        self._breaker.record_success()
         rows = [item.to_dict() for item in items]
         self._rows += len(rows)
         return rows
@@ -153,12 +138,18 @@ def run_treasury_harvest(
     rate_limit_sec: float = 0.5,
     lease_seconds: float = 1800.0,
     circuit_breaker_threshold: int = 12,
+    cooldown_seconds: float = 600.0,
+    stall_limit_seconds: float = 0.0,
     verify_tls: bool = True,
     legacy_tls: bool = False,
     session_factory: Callable[[], Any] | None = None,
     log: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
-    """Run any ``TreasuryAdapter`` through SQLite leases, atomic gzipped JSONL, and manifest."""
+    """Run any ``TreasuryAdapter`` through SQLite leases, atomic gzipped JSONL, and manifest.
+
+    A stall stops the run at once by default and refunds the attempts it cost.
+    Set ``stall_limit_seconds`` to wait it out instead.
+    """
     out_dir = Path(out_dir)
     slices_dir = out_dir / "slices"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -173,8 +164,6 @@ def run_treasury_harvest(
     store = TaskStore(out_dir / "tasks.sqlite")
     store.seed(tasks)
     breaker = CircuitBreaker(threshold=circuit_breaker_threshold, exit_code=2)
-    breaker_lock = threading.Lock()
-    abort_event = threading.Event()
 
     sup = Supervisor(
         store=store,
@@ -184,20 +173,26 @@ def run_treasury_harvest(
             session_factory=factory,
             pacer=PolitePacer(base_rate=rate_limit_sec),
             breaker=breaker,
-            breaker_lock=breaker_lock,
-            abort_event=abort_event,
         ),
         workers=workers,
         pace_seconds=rate_limit_sec,
         lease_seconds=lease_seconds,
+        breaker=breaker,
+        cooldown_seconds=cooldown_seconds,
+        stall_limit_seconds=stall_limit_seconds,
         log=log,
     )
-    summary = sup.run()
+    tripped = False
+    try:
+        summary = sup.run()
+    except SourceStalled as stalled:
+        summary = stalled.summary
+        tripped = True
     validation = validate_final_outputs(slices_dir, id_field="record_id")
     manifest_path = write_sha256_manifest(out_dir, subdir="slices")
     return {
         "summary": summary,
         "validation": validation,
         "manifest_path": manifest_path,
-        "circuit_breaker_tripped": abort_event.is_set(),
+        "circuit_breaker_tripped": tripped,
     }

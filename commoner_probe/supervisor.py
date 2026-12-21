@@ -454,12 +454,14 @@ class TaskStore:
 
         A completed task that produced rows is a positive control: it worked
         before, so a failure now is the source's. A run with no such task has
-        only pending ones to ask with. ``index`` rotates through the
+        only pending ones to ask with, and a run that retired every task has
+        only failed ones. ``index`` rotates through the
         candidates, so one bad task cannot answer for the source every time.
         """
         for where, order, known_good in (
                 ("status = 'complete' AND rows_written > 0", "updated_at DESC", True),
-                ("status = 'pending'", "task_key", False)):
+                ("status = 'pending'", "task_key", False),
+                ("status = 'failed'", "task_key", False)):
             with self._connect() as connection:
                 count = connection.execute(
                     f"SELECT COUNT(*) FROM tasks WHERE {where}").fetchone()[0]
@@ -683,7 +685,9 @@ class Supervisor:
         # A lost lease and a deliberate exit say nothing about the source.
         if isinstance(error, (LeaseLost, KeyboardInterrupt, SystemExit)):
             return
-        if not isinstance(error, CircuitBreakerTripped):
+        # A trip from this breaker was counted when it was raised. A trip from
+        # an adapter's own breaker was not, and it must open this one too.
+        if not (isinstance(error, CircuitBreakerTripped) and self.breaker.tripped):
             try:
                 self.breaker.record_failure(error)
             except CircuitBreakerTripped:
@@ -728,7 +732,8 @@ class Supervisor:
         try:
             while True:
                 if not ask_first:
-                    time.sleep(self.cooldown_seconds)
+                    remaining = self.stall_limit_seconds - (time.monotonic() - tripped_at)
+                    time.sleep(max(0.0, min(self.cooldown_seconds, remaining)))
                 ask_first = False
                 answered = self._source_answers(owner)
                 if answered:

@@ -17,9 +17,15 @@ sooner set `stall_limit_seconds`.
 - **`supervisor.SourceStalled`.** Raised when the source does not recover
   within the limit. Unfinished tasks stay pending, so a later run resumes them.
 - **`TaskStore.refund` and `TaskStore.control_task`.**
+- **`cooldown_seconds` and `stall_limit_seconds` on `run_awc_harvest` and
+  `run_treasury_harvest`.** A stall still stops these runs at once by default.
+  Set `stall_limit_seconds` to wait it out.
 
 ### Changed
 
+- **`run_awc_harvest` and `run_treasury_harvest` no longer retire tasks after a
+  breaker trip.** They share their breaker with the supervisor. A trip used to
+  set a permanent abort flag, so every later task failed at once.
 - **`CircuitBreaker` is safe to share between threads** and has a `tripped`
   property. A fetcher can report each failed request to the supervisor's
   breaker and let `CircuitBreakerTripped` propagate.
