@@ -82,9 +82,14 @@
       "status": "fresh"
     },
     "cag-finance-accounts": {
-      "reason": "ReadTimeout: HTTPSConnectionPool(host='cag.gov.in', port=443): Read timed out. (read timeout=60)",
-      "since": "2026-10-05",
-      "status": "unreachable"
+      "reason": "document: PermissionError: Disallowed by robots.txt: https://d1jmc0u14z2tmp.cloudfront.net/uploads/state_accounts_report/account-report-FA-VOL-II-2024-25-069c52af8d4f245-78414170.pdf",
+      "since": "2026-12-21",
+      "status": "broken"
+    },
+    "ckan-opencity-gba": {
+      "reason": "HTTP 403",
+      "since": "2026-11-30",
+      "status": "down"
     },
     "committees-ls": {
       "reason": "",
@@ -102,9 +107,9 @@
       "status": "fresh"
     },
     "dchb-town": {
-      "reason": "",
-      "since": "2026-10-26",
-      "status": "fresh"
+      "reason": "ConnectionError: HTTPSConnectionPool(host='censusindia.gov.in', port=443): Max retries exceeded with url: /nada/index.php/api/catalog/DH_2011_1301_PART_A_DCHB_MON (Caused by NewConnectionError(\"HTTPSC",
+      "since": "2026-12-21",
+      "status": "unreachable"
     },
     "debates-ls": {
       "reason": "",
@@ -122,19 +127,19 @@
       "status": "fresh"
     },
     "dpe-csr": {
-      "reason": "HTTP 403",
-      "since": "2026-10-05",
-      "status": "down"
+      "reason": "",
+      "since": "2026-11-09",
+      "status": "fresh"
     },
     "go-register-ap": {
-      "reason": "ControlFailed: the positive control GoQuery(department='SE', from_date='13-05-2025', to_date='13-05-2025', go_no='19', go_type='1', text='') against https://goir.ap.gov.in/ raised ValueError: URL reje",
+      "reason": "ControlFailed: the positive control GoQuery(department='SE', from_date='13-05-2025', to_date='13-05-2025', go_no='19', go_type='1', text='') against https://goir.ap.gov.in/ raised ConnectTimeout: HTTP",
       "since": "2026-10-05",
       "status": "broken"
     },
     "indiacode": {
-      "reason": "ReadTimeout: HTTPSConnectionPool(host='www.indiacode.nic.in', port=443): Read timed out. (read timeout=45)",
-      "since": "2026-10-05",
-      "status": "unreachable"
+      "reason": "no record has all required fields: key, short_title, instrument_type, source_url",
+      "since": "2026-12-14",
+      "status": "broken"
     },
     "koha-niti": {
       "reason": "",
@@ -177,9 +182,19 @@
       "status": "fresh"
     },
     "mospi-udise": {
-      "reason": "TLS handshake failed: SSLError: HTTPSConnectionPool(host='api.mospi.gov.in', port=443): Max retries exceeded with url: /api/udise/getUdiseRecords?indicator_code=41&year=2024-25&state_code=8&page=1&lim",
-      "since": "2026-10-05",
-      "status": "broken"
+      "reason": "",
+      "since": "2026-11-16",
+      "status": "fresh"
+    },
+    "municipal-budget-gnctd": {
+      "reason": "",
+      "since": "2026-11-23",
+      "status": "fresh"
+    },
+    "municipal-budget-mcd": {
+      "reason": "",
+      "since": "2026-11-23",
+      "status": "fresh"
     },
     "myneta-ls2024": {
       "reason": "",
@@ -187,9 +202,9 @@
       "status": "fresh"
     },
     "nada": {
-      "reason": "ConnectTimeout: HTTPSConnectionPool(host='microdata.gov.in', port=443): Max retries exceeded with url: /NADA/index.php/api/catalog/search?ps=3&page=1 (Caused by ConnectTimeoutError(<HTTPSConnection(ho",
-      "since": "2026-11-04",
-      "status": "unreachable"
+      "reason": "",
+      "since": "2026-11-09",
+      "status": "fresh"
     },
     "niti-annual-report": {
       "reason": "PermissionError: Disallowed by robots.txt: https://www.niti.gov.in/publication/annual-report",
@@ -202,14 +217,14 @@
       "status": "fresh"
     },
     "prs-mp-track-ls": {
-      "reason": "",
-      "since": "2026-10-05",
-      "status": "fresh"
+      "reason": "ValueError: PRS MP Track page did not expose a CSV download link",
+      "since": "2026-11-23",
+      "status": "broken"
     },
     "prs-mp-track-rs": {
-      "reason": "",
-      "since": "2026-10-05",
-      "status": "fresh"
+      "reason": "ValueError: PRS MP Track page did not expose a CSV download link",
+      "since": "2026-11-23",
+      "status": "broken"
     },
     "prs-report-summaries": {
       "reason": "",
@@ -230,6 +245,21 @@
       "reason": "",
       "since": "2026-10-12",
       "status": "fresh"
+    },
+    "rera-haryana": {
+      "reason": "",
+      "since": "2026-11-23",
+      "status": "fresh"
+    },
+    "rera-karnataka": {
+      "reason": "ConnectTimeout: HTTPSConnectionPool(host='rera.karnataka.gov.in', port=443): Max retries exceeded with url: /projectViewDetails (Caused by ConnectTimeoutError(<HTTPSConnection(host='rera.karnataka.gov",
+      "since": "2026-11-30",
+      "status": "unreachable"
+    },
+    "rera-tamil-nadu": {
+      "reason": "ConnectTimeout: HTTPSConnectionPool(host='rera.tn.gov.in', port=443): Max retries exceeded with url: /registered-building/tn (Caused by ConnectTimeoutError(<HTTPSConnection(host='rera.tn.gov.in', port",
+      "since": "2026-11-30",
+      "status": "unreachable"
     },
     "sansad-ls": {
       "reason": "",
@@ -272,9 +302,9 @@
       "status": "fresh"
     },
     "udise-docs": {
-      "reason": "no record has all required fields: key, url, sha256",
-      "since": "2026-10-05",
-      "status": "broken"
+      "reason": "ConnectTimeout: HTTPSConnectionPool(host='api.udiseplus.gov.in', port=443): Max retries exceeded with url: /udise-fms/api/fileUpload/getDocument/UploadedFiles/DCF0112.pdf (Caused by ConnectTimeoutErro",
+      "since": "2026-11-09",
+      "status": "unreachable"
     },
     "wayback-recover": {
       "reason": "",
