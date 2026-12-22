@@ -271,3 +271,67 @@ def test_discover_and_crawl_public_reports(tmp_path: Path):
     dup_entry = next(r for r in rows if r["slug"] == "eAccount__DstWiseTotAWC.aspx")
     assert dup_entry["duplicate_keys"] == ["ARARIA"]
     assert validate_corpus(tmp_path) is True
+
+
+def test_parse_survey_status_report_ignores_incompleted_before_completed():
+    reordered_html = """
+    <table id="ctl00_MainContent_gvData">
+      <tr>
+        <th>Sl. No.</th><th>District</th><th>Total AWC</th>
+        <th>Incompleted AWC</th><th>Completed AWC</th>
+        <th>Government AWC</th><th>Rented AWC</th>
+      </tr>
+      <tr><td>1.</td><td>PATNA</td><td>100</td><td>10</td><td>90</td><td>40</td><td>50</td></tr>
+      <tr><td></td><td>Total :</td><td>100</td><td>10</td><td>90</td><td>40</td><td>50</td></tr>
+    </table>
+    """
+    parsed = ba.parse_survey_status_report(reordered_html)
+    row = parsed["districts"][0]
+    assert row["completed_awc"] == 90
+    assert row["incompleted_computed"] == 10
+    assert row["incompleted_printed"] == 10
+    assert parsed["mismatches"] == []
+
+
+def test_crawl_public_reports_omits_pii_html_by_default(tmp_path: Path):
+    menu_html = '<html><body><a href="../eAccount/PiiReport.aspx">PII Report</a></body></html>'
+    pii_html = """
+    <table id="ctl00_MainContent_gvData">
+      <tr><th>Sl. No.</th><th>District</th><th>SevikaMobileNo</th></tr>
+      <tr><td>1.</td><td>SAHARSA</td><td>9876543210</td></tr>
+    </table>
+    """
+    routes = {
+        ba.DEFAULT_MENU_URL: menu_html,
+        f"{ba.BASE_URL}/eAccount/PiiReport.aspx": pii_html,
+    }
+    fake = _FakeSession(routes, redirects={ba.DEFAULT_MENU_URL: ba.DEFAULT_MENU_BASE_URL})
+
+    out_clean = tmp_path / "clean"
+    res_clean = ba.crawl_public_reports(out_clean, session=fake, rate_limit_sec=0.0, include_pii=False)
+    assert res_clean["pages"][0]["html_file"] == ""
+    assert not (out_clean / "html" / "eAccount__PiiReport.aspx.html").exists()
+    for p in out_clean.rglob("*"):
+        if p.is_file():
+            assert "9876543210" not in p.read_text(encoding="utf-8", errors="ignore")
+    assert validate_corpus(out_clean) is True
+
+    out_pii = tmp_path / "with_pii"
+    res_pii = ba.crawl_public_reports(out_pii, session=fake, rate_limit_sec=0.0, include_pii=True)
+    assert res_pii["pages"][0]["html_file"] == "html/eAccount__PiiReport.aspx.html"
+    assert (out_pii / "html" / "eAccount__PiiReport.aspx.html").is_file()
+
+
+def test_crawl_public_reports_and_cli_forward_user_agent(tmp_path: Path, monkeypatch):
+    seen_ua: list[str | None] = []
+    menu_html = "<html><body></body></html>"
+
+    def _fake_make_session(*, rate_limit_sec=0.0, user_agent=None, verify=True):
+        seen_ua.append(user_agent)
+        return _FakeSession({ba.DEFAULT_MENU_URL: menu_html}, redirects={ba.DEFAULT_MENU_URL: ba.DEFAULT_MENU_BASE_URL})
+
+    monkeypatch.setattr(ba, "make_session", _fake_make_session)
+    ba.crawl_public_reports(tmp_path / "direct", user_agent="Mozilla/5.0 Direct", rate_limit_sec=0.0)
+    rc = ba.main(["reports", "--out", str(tmp_path / "cli"), "--user-agent", "Mozilla/5.0 CLI"])
+    assert rc == 0
+    assert seen_ua == ["Mozilla/5.0 Direct", "Mozilla/5.0 CLI"]

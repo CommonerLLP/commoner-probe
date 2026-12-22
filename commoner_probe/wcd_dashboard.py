@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""MWCD Anganwadi Services dashboard adapter and retired APIP pointer list (REQ-0108).
+"""MWCD Anganwadi Services dashboard adapter and retired APIP pointer list.
 
 Parses annual SNP and ICDS (General) APIP funds tables from
 ``https://wcd.gov.in/aganwadi-dashboard`` and state metrics JSON from

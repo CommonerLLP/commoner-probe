@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Bihar ICDS Aangan ASMX GIS endpoint and public report-table adapter (REQ-0107).
+"""Bihar ICDS Aangan ASMX GIS endpoint and public report-table adapter.
 
 Reuses ``commoner_probe.awc`` for supervised sector harvesting and
 ``commoner_probe.http_client.make_session`` for HTTP requests. Strips
@@ -581,9 +581,11 @@ def _strip_pii_columns(
     return clean_headers, clean_rows
 
 
-def _column_index(headers: Sequence[str], *fragments: str) -> int | None:
+def _column_index(headers: Sequence[str], *fragments: str, exclude: Sequence[str] = ()) -> int | None:
     for idx, hdr in enumerate(headers):
         low = hdr.lower()
+        if any(ex in low for ex in exclude):
+            continue
         if any(frag in low for frag in fragments):
             return idx
     return None
@@ -597,7 +599,7 @@ def parse_survey_status_report(html_text: str) -> dict[str, Any]:
 
     i_dist = _column_index(headers, "district")
     i_total = _column_index(headers, "total awc", "total")
-    i_completed = _column_index(headers, "completed")
+    i_completed = _column_index(headers, "completed", exclude=("incomplet", "not complet"))
     i_govt = _column_index(headers, "government", "govt")
     i_rented = _column_index(headers, "rented")
     i_incomplete = _column_index(headers, "incomplet", "not complet", "pending")
@@ -718,8 +720,11 @@ def parse_public_report_page(
         r'<select[^>]*id=["\']([^"\']+)["\'][^>]*>(.*?)</select>', html_text, re.S | re.I
     ):
         selects.append({"id": sid, "options": len(re.findall(r"<option", body, re.I))})
-    headers, rows, table_id = extract_main_gridview(html_text)
-    headers, rows = _strip_pii_columns(headers, rows, include_pii=include_pii)
+    raw_headers, raw_rows, table_id = extract_main_gridview(html_text)
+    headers, rows = _strip_pii_columns(raw_headers, raw_rows, include_pii=include_pii)
+    pii_stripped = (not include_pii) and (
+        len(headers) != len(raw_headers) or "sevikamobileno" in html_text.lower()
+    )
     has_table = bool(rows and table_id.startswith("ctl00_MainContent_"))
     login_redirect = "login" in (final_url or url).lower()
     dup_keys = detect_duplicate_rows(headers, rows) if has_table else []
@@ -753,6 +758,7 @@ def parse_public_report_page(
         "select_count": len(selects),
         "selects": selects,
         "postbacks": postbacks,
+        "pii_stripped": pii_stripped,
         "verdict": verdict,
     }
 
@@ -777,6 +783,7 @@ def crawl_public_reports(
     out_dir: Path,
     *,
     session: Any | None = None,
+    user_agent: str | None = None,
     verify_tls: bool = True,
     include_assets: bool = False,
     include_pii: bool = False,
@@ -792,7 +799,11 @@ def crawl_public_reports(
     if include_assets:
         assets_dir.mkdir(parents=True, exist_ok=True)
 
-    active_session = session if session is not None else make_session(rate_limit_sec=0.0, verify=verify_tls)
+    active_session = (
+        session
+        if session is not None
+        else make_session(rate_limit_sec=0.0, user_agent=user_agent, verify=verify_tls)
+    )
     _, menu_raw, menu_final = _http_get_bytes(active_session, DEFAULT_MENU_URL)
     _atomic_write_bytes(html_dir / "Default.aspx.html", menu_raw)
     discovered = discover_public_pages(menu_raw.decode("utf-8", "replace"), base_url=menu_final)
@@ -807,13 +818,19 @@ def crawl_public_reports(
                 time.sleep(rate_limit_sec)
             status, raw, final_url = _http_get_bytes(active_session, url, timeout=30)
             html_path = html_dir / f"{slug}.html"
-            _atomic_write_bytes(html_path, raw)
             parsed = parse_public_report_page(
                 raw.decode("utf-8", "replace"),
                 url=url,
                 final_url=final_url,
                 include_pii=include_pii,
             )
+            if include_pii or not parsed["pii_stripped"]:
+                _atomic_write_bytes(html_path, raw)
+                html_rel = html_path.relative_to(out_dir).as_posix()
+            else:
+                if html_path.exists():
+                    html_path.unlink()
+                html_rel = ""
             csv_rel = ""
             if parsed["rows"]:
                 csv_path = tables_dir / f"{slug}.csv"
@@ -834,7 +851,7 @@ def crawl_public_reports(
                 "status": status,
                 "bytes": len(raw),
                 "sha256": _sha256_bytes(raw),
-                "html_file": html_path.relative_to(out_dir).as_posix(),
+                "html_file": html_rel,
                 "csv_file": csv_rel,
                 "table_id": parsed["table_id"],
                 "row_count": parsed["row_count"],
@@ -915,6 +932,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_rep.add_argument("--rate", type=float, default=0.25)
     p_rep.add_argument("--include-assets", action="store_true")
     p_rep.add_argument("--insecure", action="store_true", help="Disable TLS verification explicitly")
+    p_rep.add_argument("--user-agent", default=None, help="Explicit User-Agent header override")
     p_rep.add_argument("--include-pii", action="store_true")
 
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -931,6 +949,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     res = crawl_public_reports(
         Path(args.out),
+        user_agent=args.user_agent,
         verify_tls=not args.insecure,
         include_assets=args.include_assets,
         include_pii=args.include_pii,
