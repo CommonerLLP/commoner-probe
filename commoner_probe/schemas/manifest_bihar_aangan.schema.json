@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CommonerLLP/commoner-probe/schemas/v1/manifest_bihar_aangan.json",
+  "title": "manifest.jsonl — Bihar Aangan GIS and public report tables",
+  "description": "Manifest records emitted by commoner_probe.bihar_aangan for sector GIS XML files, public AanganMandey report pages, and static assets.",
+  "type": "object",
+  "required": ["kind", "fetched_at"],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "bihar_aangan_gis_sector",
+        "bihar_aangan_report_page",
+        "bihar_aangan_static_asset"
+      ]
+    },
+    "file": {"type": "string"},
+    "bytes": {"type": "integer", "minimum": 0},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "rows": {"type": "integer", "minimum": 0},
+    "source_url": {"type": "string"},
+    "label": {"type": "string"},
+    "url": {"type": "string"},
+    "final_url": {"type": "string"},
+    "slug": {"type": "string"},
+    "status": {"type": "integer"},
+    "html_file": {"type": "string"},
+    "csv_file": {"type": "string"},
+    "table_id": {"type": "string"},
+    "row_count": {"type": "integer", "minimum": 0},
+    "duplicate_keys": {"type": "array", "items": {"type": "string"}},
+    "hollow": {"type": "boolean"},
+    "verdict": {"type": "string"},
+    "error": {"type": "string"},
+    "fetched_at": {"type": "string"}
+  }
+}
