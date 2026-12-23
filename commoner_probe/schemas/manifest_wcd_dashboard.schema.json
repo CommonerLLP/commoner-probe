@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CommonerLLP/commoner-probe/schemas/v1/manifest_wcd_dashboard.json",
+  "title": "manifest.jsonl — MWCD Anganwadi Services dashboard",
+  "description": "Manifest records emitted by commoner_probe.wcd_dashboard for annual HTML snapshots, APIP funds JSONL/CSV, and state metrics JSONL.",
+  "type": "object",
+  "required": ["kind", "file", "sha256", "fetched_at"],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "wcd_dashboard_html",
+        "wcd_dashboard_funds",
+        "wcd_dashboard_state_metrics"
+      ]
+    },
+    "file": {"type": "string"},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "fetched_at": {"type": "string"},
+    "selected_year": {"type": "integer"},
+    "fy": {"type": "string"},
+    "bytes": {"type": "integer", "minimum": 0},
+    "source_url": {"type": "string"},
+    "csv_file": {"type": "string"},
+    "rows": {"type": "integer", "minimum": 0},
+    "ok": {"type": "integer", "minimum": 0}
+  }
+}
