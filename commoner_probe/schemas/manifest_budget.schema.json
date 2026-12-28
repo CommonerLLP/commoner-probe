@@ -96,6 +96,15 @@
     "http_status": {
       "type": "integer"
     },
+    "wayback_url": {
+      "type": "string",
+      "format": "uri",
+      "description": "The Internet Archive capture the bytes came from. Absent when they came from url."
+    },
+    "wayback_timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{14}$"
+    },
     "error": {
       "type": "string"
     }

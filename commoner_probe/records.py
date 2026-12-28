@@ -614,6 +614,8 @@ class ManifestBudgetRecord:
     source_last_modified_raw: str | None = None
     sha256: str | None = None
     http_status: int | None = None
+    wayback_url: str | None = None
+    wayback_timestamp: str | None = None
     error: str | None = None
 
     @classmethod
