@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.33.0 — 2026-12-29
+
+**A web page can no longer be saved under a document's name.** Some servers
+answer with an error page or a bot check and report success. Earlier versions
+saved that page as the PDF or spreadsheet and recorded `downloaded`. Run these
+commands again on the same `--out`. They now fetch such files anew: `budget`,
+`debates`, `questions-list`, `indiacode`, `legacy-dspace`, `dpe-csr` and
+`mines-dmft`. A file that still does not arrive gets an error status, and the run
+goes on.
+
+**`gridview.parse_grid` now raises `LookupError` for a page with no table.** It
+returned an empty result, so a failed page read as "no records". Check any empty
+result that you stored from it.
+
+**A `koha` corpus that stopped partway can hold `holdings_count` values that are
+too low.** Harvest it again into a new `--out` before you quote those counts.
+
+This release is a MINOR. It adds functions, options, manifest fields and an
+`error` status for three commands.
+Nothing is renamed or removed.
+
+### Added
+
+- **RBI files come from the Internet Archive when RBI refuses them.** RBI's
+  document host answers with a bot check, and `budget` does not try to pass it.
+  It takes the newest whole copy from the archive. The new manifest fields
+  `wayback_url` and `wayback_timestamp` name the copy.
+- **`mca-csr --type-captcha`.** MCA now asks for a captcha on every export. The
+  command shows the image and waits for you to type it, once per year.
+- **`gridview.stated_blank`.** Tells a table that says "No Record Available"
+  from a header with no rows.
+- **`http_client.is_web_page` and `http_client.refuse_web_page`.** The check that
+  every download above now uses.
+- **A `blocked` status in the source checker.** It separates a source that
+  refuses automated access from one whose adapter is broken.
+
+### Changed
+
+- **An HTTP error on `robots.txt` no longer counts as a ban.** RFC 9309 lets
+  a crawler proceed when the file answers 4xx. This opens `niti.gov.in` and `cag.gov.in` again. A
+  `robots.txt` that the server does return is still followed.
+- **`robots.txt` is not followed for `goir.ap.gov.in`.** Andhra Pradesh asks
+  every client to stay off its Government Orders, which are official public
+  records. The probe keeps its real name and waits 5 seconds between requests.
+- **`budget` and `mines-dmft` write each manifest row as they save the file.** A
+  run that stops midway keeps its records.
+- **`koha` sends progress lines to stderr.** Its stdout carries only records.
+
+### Fixed
+
+- **PRS MP Track downloads work again.** PRS now names its files by number, so
+  the old link pattern found nothing.
+- **The source decides whether `koha --marc` runs.** The run compares the held
+  items on disk with the live `X-Total-Count`. It withholds `--marc` when the
+  disk holds fewer, when the total moves during the walk, when a page fails, and
+  when `--max-records` cuts the walk. It then exits 1.
+- **A `koha` resume point belongs to one page size.** A run with a different
+  `--per-page` starts from page 1 and skips the items already on disk.
+
+**Known limit.** A `holdings_count` keeps the value from the run that wrote it.
+Count the `koha_item` rows when you need the current number.
+
 ## 0.32.0 — 2026-12-29
 
 **An unreadable count is now `null` in `aangan_profile`, and no longer stops
@@ -552,32 +614,6 @@ kinds.
 - **`manifest_koha` public schema.** `koha_item` preserves holding
   multiplicity. `koha_biblio` carries the full MARC object and its holdings
   count. This route cannot see biblios with zero holdings.
-
-- **The source decides whether `--marc` runs.** A `holdings_count` from a
-  partial walk is too low, and no later run rewrites the row. So the run
-  compares the held items on disk against the live `X-Total-Count`. It
-  withholds `--marc` when the disk holds fewer items, when the total moves
-  during the walk, when a page fails, and when `--max-records` truncates.
-  `probe.log` and the run report name every skip, and the command exits 1.
-  A library weeds items, so a disk that holds more does not withhold `--marc`.
-
-- **A `--marc` upgrade over a finished corpus still asks for page 1.** Zero
-  requests cannot prove a corpus is still complete. When the source holds more
-  items than the disk holds, the run walks again from page 1, because a new
-  item can sort before any page.
-
-- **A held-item resume point belongs to one page size.** The checkpoint file
-  carries the size, so a run with a different `--per-page` walks from page 1
-  and skips the held items already on disk. Lower `--per-page` to recover a
-  corpus that timed out at a larger size.
-
-- **Progress lines leave stdout to the records.** `koha` writes its JSONL
-  stream to stdout and every progress line to stderr, so a consumer can pipe
-  stdout without filtering. The run report prints once.
-
-**Known limit.** A `holdings_count` keeps the value from the run that wrote it,
-so a biblio that gains a holding keeps its old count. Count the `koha_item`
-rows when you need the current number.
 
 ### Fixed
 

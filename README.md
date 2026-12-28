@@ -521,7 +521,7 @@ it by hand.
 | `fresh` | The source returns current, parseable data. |
 | `stale` | The source answers, but its newest data is older than expected. |
 | `broken` | The source answers, but the adapter can't parse it. |
-| `blocked` | The source refuses automated access: a `robots.txt` ban, a bot filter, a captcha, or HTTP 401, 403 or 451. This package doesn't get around a refusal. |
+| `blocked` | The source refuses automated access: a `robots.txt` ban, a bot filter, a captcha, or HTTP 401, 403 or 451. This package never tries to pass a bot filter or answer a captcha. |
 | `down` | The source returned HTTP errors on two consecutive runs. |
 | `unreachable` | The source didn't answer on two consecutive runs. It may be geo-fenced. |
 | `geo-fenced` | The source blocks traffic from outside India, so CI skips it. |
