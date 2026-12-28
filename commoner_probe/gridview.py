@@ -52,6 +52,22 @@ def _cells(row_html: str) -> list[str]:
             for c in _CELL.findall(row_html)]
 
 
+_STATED_BLANK = re.compile(
+    r"(?:there\s+(?:is|are)\s+)?no\s+(?:records?|data|results?|rows?)(?:\s+(?:is|are|was|were))?"
+    r"(?:\s+(?:available|found|exists?))?(?:\s+to\s+display)?\s*[.!]?", re.I)
+
+
+def stated_blank(page: str) -> bool:
+    """True when a table row on the page says that there are no records.
+
+    ``parse_grid`` returns no rows for a stated blank and for a header with
+    nothing under it. Only the first is the source's own answer. Check this
+    before you record "none".
+    """
+    return any(len(cells) == 1 and _STATED_BLANK.fullmatch(cells[0])
+               for cells in map(_cells, _TR.findall(page)))
+
+
 def parse_grid(page: str, *, header_startswith: str = "sl",
                key: bool = True) -> tuple[list[str], list[list[str]]]:
     """Return (header, data_rows) from a GridView page.
@@ -64,11 +80,20 @@ def parse_grid(page: str, *, header_startswith: str = "sl",
 
     Raises LookupError rather than guessing when no anchored header exists —
     a wrong header is worse than no parse, because it is silent.
+
+    Raises LookupError too when the page has no table to read, because an error
+    page is not an empty report. A page whose table says "No Record Available"
+    and shows no header returns ``([], [])``. Use :func:`stated_blank` to tell
+    a stated blank from a header with no rows.
     """
     rows = [_cells(r) for r in _TR.findall(page)]
     widths = collections.Counter(len(r) for r in rows if len(r) > 2)
     if not widths:
-        return [], []
+        if stated_blank(page):
+            return [], []
+        raise LookupError(
+            "no table with three or more columns on the page, and no row that "
+            "says there are no records; this is a failed page, not an empty one")
     width = widths.most_common(1)[0][0]
     header = next((r for r in rows
                    if len(r) == width and r

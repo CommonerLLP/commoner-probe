@@ -47,6 +47,44 @@ def test_header_anchor_missing_raises_rather_than_guessing():
         gridview.parse_grid(PAGE, header_startswith="zzz")
 
 
+HEADER_ROW = "<tr><th>Sl. No.</th><th>District</th><th>Project</th></tr>"
+BLANK_ROW = '<tr><td colspan="3">No Record Available</td></tr>'
+
+
+@pytest.mark.parametrize("page", [
+    "", "<html>Server Error</html>", "<table></table>",
+    "<table><tr><td>User</td><td>Password</td></tr></table>",
+])
+def test_a_page_without_a_grid_is_a_failure_not_a_blank(page):
+    with pytest.raises(LookupError, match="failed page"):
+        gridview.parse_grid(page)
+    assert not gridview.stated_blank(page)
+
+
+@pytest.mark.parametrize("rows, header_cells, blank", [
+    (HEADER_ROW + BLANK_ROW, 3, True),
+    (BLANK_ROW, 0, True),  # GridView drops the header when it prints its empty text
+    (HEADER_ROW, 3, False),
+])
+def test_a_stated_blank_differs_from_a_header_with_no_rows(rows, header_cells, blank):
+    page = f"<table>{rows}</table>"
+    header, data = gridview.parse_grid(page)
+    assert (len(header), data) == (header_cells, [])
+    assert gridview.stated_blank(page) is blank
+
+
+@pytest.mark.parametrize("text, blank", [
+    ("No records found.", True), ("No data available", True), ("NO RECORD", True),
+    ("There is no data to display", True), ("No. of records", False), ("Nodal officer", False),
+])
+def test_what_counts_as_a_stated_blank(text, blank):
+    assert gridview.stated_blank(f"<table><tr><td>{text}</td></tr></table>") is blank
+
+
+def test_a_grid_with_rows_is_not_a_stated_blank():
+    assert not gridview.stated_blank(PAGE)
+
+
 def test_to_records_snake_cases_keys():
     recs = gridview.to_records(*gridview.parse_grid(PAGE))
     assert recs[0]["district"] == "ARARIA"
