@@ -6,6 +6,7 @@ from commoner_probe import aspnet_cascade as ac
 from commoner_probe.aangan_profile import (
     BIHAR_ICDS_AWC_PROFILE,
     GVINS_TABLE,
+    _int_or_none,
     fetch_all_gvins,
     fetch_gvins_role,
     find_view_more_targets,
@@ -307,3 +308,19 @@ def test_fetch_gvins_role_raises_when_gvins_table_is_missing(page):
     )
     with pytest.raises(LookupError):
         fetch_gvins_role(crawler2, "ctl00$MainContent$GVLS$ctl02$lnkViewMoreLS", "ls")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("18", 18),
+    (" 7 ", 7),
+    ("१८", 18),
+    ("", None),
+    ("  ", None),
+    ("¹8", None),
+    ("²3", None),
+    ("n/a", None),
+])
+def test_count_cells_reject_digits_that_int_cannot_read(text, expected):
+    # The portal printed '¹8' for a children count. str.isdigit() accepts the
+    # superscript and int() raises on it. The cell is unreadable, not 18.
+    assert _int_or_none(text) == expected

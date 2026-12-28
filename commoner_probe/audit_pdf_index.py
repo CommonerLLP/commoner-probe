@@ -144,7 +144,7 @@ _STATES_BY_NAME = {s.name.lower(): s for s in CAG_ACCOUNTS_STATES}
 
 def get_state(ref: str | int) -> CAGState:
     """Resolve a State by numeric ``defuat_state_id`` or (case-insensitive) name."""
-    if isinstance(ref, int) or (isinstance(ref, str) and ref.isdigit()):
+    if isinstance(ref, int) or (isinstance(ref, str) and ref.isdecimal()):
         sid = int(ref)
         if sid in _STATES_BY_ID:
             return _STATES_BY_ID[sid]

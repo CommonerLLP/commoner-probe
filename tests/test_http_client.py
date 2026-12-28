@@ -40,7 +40,7 @@ def test_robots_fetch_passes_bounded_timeout_and_parses_rules(monkeypatch):
     _clear_cache()
     captured: dict = {}
 
-    def fake_urlopen(req, timeout=None):
+    def fake_urlopen(req, timeout=None, context=None):
         captured["timeout"] = timeout
         captured["url"] = req.full_url
         return _FakeResp(b"User-agent: *\nDisallow: /private\n")
@@ -59,7 +59,7 @@ def test_robots_fetch_passes_bounded_timeout_and_parses_rules(monkeypatch):
 def test_robots_network_error_fails_open(monkeypatch):
     _clear_cache()
 
-    def boom(req, timeout=None):
+    def boom(req, timeout=None, context=None):
         raise urllib.error.URLError("connection refused")
 
     monkeypatch.setattr(hc.urllib.request, "urlopen", boom)
@@ -70,7 +70,7 @@ def test_robots_network_error_fails_open(monkeypatch):
 def test_robots_timeout_fails_open(monkeypatch):
     _clear_cache()
 
-    def slow(req, timeout=None):
+    def slow(req, timeout=None, context=None):
         # Simulate the timeout firing rather than hanging the test.
         raise socket.timeout("timed out")
 
@@ -82,7 +82,7 @@ def test_robots_timeout_fails_open(monkeypatch):
 def test_robots_403_disallows_all(monkeypatch):
     _clear_cache()
 
-    def forbidden(req, timeout=None):
+    def forbidden(req, timeout=None, context=None):
         raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", hdrs=None, fp=None)
 
     monkeypatch.setattr(hc.urllib.request, "urlopen", forbidden)
@@ -93,7 +93,7 @@ def test_robots_403_disallows_all(monkeypatch):
 def test_robots_404_fails_open(monkeypatch):
     _clear_cache()
 
-    def notfound(req, timeout=None):
+    def notfound(req, timeout=None, context=None):
         raise urllib.error.HTTPError(req.full_url, 404, "Not Found", hdrs=None, fp=None)
 
     monkeypatch.setattr(hc.urllib.request, "urlopen", notfound)
@@ -105,7 +105,7 @@ def test_robot_parser_is_cached_per_domain(monkeypatch):
     _clear_cache()
     calls: list[str] = []
 
-    def fake_urlopen(req, timeout=None):
+    def fake_urlopen(req, timeout=None, context=None):
         calls.append(req.full_url)
         return _FakeResp(b"User-agent: *\nDisallow:\n")
 
@@ -122,7 +122,7 @@ def test_robots_fetch_uses_given_user_agent(monkeypatch):
     _clear_cache()
     captured: dict = {}
 
-    def fake_urlopen(req, timeout=None):
+    def fake_urlopen(req, timeout=None, context=None):
         captured["user_agent"] = req.headers.get("User-agent")  # urllib title-cases header keys
         return _FakeResp(b"User-agent: *\nDisallow:\n")
 
@@ -140,7 +140,7 @@ def test_user_agent_override_avoids_waf_false_positive(monkeypatch):
     mha.gov.in 2026-07-09; this test pins the behaviour without network."""
     _clear_cache()
 
-    def waf_sensitive_urlopen(req, timeout=None):
+    def waf_sensitive_urlopen(req, timeout=None, context=None):
         ua = req.headers.get("User-agent")
         if ua == hc.USER_AGENT:  # default UA — WAF blocks it
             raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", hdrs=None, fp=None)
@@ -175,7 +175,7 @@ def test_robot_parser_is_cached_per_domain_and_user_agent(monkeypatch):
     _clear_cache()
     calls: list[str] = []
 
-    def waf_sensitive_urlopen(req, timeout=None):
+    def waf_sensitive_urlopen(req, timeout=None, context=None):
         ua = req.headers.get("User-agent")
         calls.append(ua)
         if ua == hc.USER_AGENT:
@@ -323,7 +323,7 @@ class _AllowAll:
         return True
 
 
-def _ok_urlopen(req, timeout=None):
+def _ok_urlopen(req, timeout=None, context=None):
     class _Resp:
         status = 200
 
@@ -360,7 +360,7 @@ def test_stdlib_session_supports_post(monkeypatch):
         def __exit__(self, *exc):
             return False
 
-    def fake_urlopen(req, timeout=None):
+    def fake_urlopen(req, timeout=None, context=None):
         captured["method"] = req.get_method()
         captured["url"] = req.full_url
         captured["auth"] = req.get_header("Authorization")
@@ -720,7 +720,7 @@ def _waf_session(monkeypatch):
     and 404 (no robots.txt, fail open) to any other, like indiabudget.gov.in."""
     monkeypatch.setattr(hc, "is_safe_url", lambda url: True)
 
-    def waf_urlopen(req, timeout=None):
+    def waf_urlopen(req, timeout=None, context=None):
         status = 403 if req.headers.get("User-agent") == hc.USER_AGENT else 404
         raise urllib.error.HTTPError(req.full_url, status, "x", hdrs=None, fp=None)
 
@@ -880,7 +880,7 @@ def _capture_post(monkeypatch):
     monkeypatch.setattr(hc, "_rate_limit", lambda domain, interval: None)
     captured = {}
 
-    def fake(req, timeout=None):
+    def fake(req, timeout=None, context=None):
         captured["data"] = req.data
         captured["ctype"] = req.get_header("Content-type")
         return _ok_urlopen(req, timeout=timeout)
@@ -906,7 +906,10 @@ def test_stdlib_session_keeps_a_callers_content_type_for_a_dict_body(monkeypatch
 
 
 def test_stdlib_session_verifies_certificates_by_default():
-    assert hc.StdlibSession()._ssl_context is None
+    import ssl
+    ctx = hc.StdlibSession()._ssl_context
+    assert ctx.verify_mode == ssl.CERT_REQUIRED
+    assert ctx.check_hostname is True
 
 
 def test_stdlib_session_verify_false_warns_and_disables_checks():

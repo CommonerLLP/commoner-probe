@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "commoner-probe"
-version = "0.31.0"
+version = "0.32.0"
 description = "Sousveillance infrastructure for state mandatory-disclosure portals — parliamentary questions, committee reports, budget data, and state assembly records."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -44,7 +44,7 @@ dependencies = []
 
 [project.optional-dependencies]
 pdf = ["pdfminer.six>=20231228"]
-http = ["requests>=2.31.0"]
+http = ["requests>=2.32.2"]
 pandas = ["pandas>=2.0"]
 budget = ["lxml>=5.0"]
 # Sikkim alone publishes Statement V as OLE2 .xls; the other 34 states ship xlsx
@@ -58,7 +58,7 @@ dev = ["jsonschema>=4.20", "pytest>=7", "ruff>=0.4", "lxml>=5.0", "beautifulsoup
 all = [
   "cryptography>=42",
   "pdfminer.six>=20231228",
-  "requests>=2.31.0",
+  "requests>=2.32.2",
   "lxml>=5.0",
   "beautifulsoup4>=4.12",
   "xlrd>=2.0.1",
@@ -80,6 +80,7 @@ include = ["commoner_probe*"]
 namespaces = false
 
 [tool.setuptools.package-data]
+"commoner_probe" = ["certs/*.pem"]
 "commoner_probe.schemas" = ["*.json"]
 "commoner_probe.example_topics" = ["*.json"]
 "commoner_probe.academia" = ["*.json"]

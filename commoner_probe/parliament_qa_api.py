@@ -955,7 +955,7 @@ class SansadProbe(BaseProbe):
         r.raise_for_status()
         return sorted(
             int(b["loksabha"]) for b in (r.json() or [])
-            if str(b.get("loksabha") or "").strip().isdigit()
+            if str(b.get("loksabha") or "").strip().isdecimal()
         )
 
     def ls_question_list_page(self, loksabha: int, session_number: int, page_no: int, page_size: int = 100) -> list[dict]:
@@ -1018,7 +1018,7 @@ class SansadProbe(BaseProbe):
             rows.extend(block.get("listOfQuestions") or [])
             if declared is None:
                 raw = block.get("totalRecordSize")
-                if raw is not None and str(raw).strip().isdigit():
+                if raw is not None and str(raw).strip().isdecimal():
                     declared = int(raw)
         return rows, declared
 

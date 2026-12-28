@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from commoner_probe.http_client import USER_AGENT
+from commoner_probe.http_client import USER_AGENT, verifying_context
 
 MINES_BASE_URL = "https://mines.gov.in/webportal"
 ODISHA_BASE_URL = "https://dmf.odisha.gov.in"
@@ -146,9 +146,8 @@ class MinesDmftProbe:
 
     def _build_opener(self) -> urllib.request.OpenerDirector:
         import ssl
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
+
+        ctx = verifying_context()
         try:
             # Lower security level for legacy gov servers
             ctx.set_ciphers("DEFAULT@SECLEVEL=1")

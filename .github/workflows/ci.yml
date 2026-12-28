@@ -29,6 +29,22 @@ jobs:
         run: pytest -q
 
   # `dependencies = []` is this package's core design constraint, and a plain
+  # The TLS code reads urllib3 and requests internals that changed between
+  # releases, and the job above installs only the newest ones.
+  oldest-http:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the oldest supported requests
+        run: python -m pip install . pytest jsonschema cryptography "requests==2.32.2" "urllib3==1.26.18"
+      - name: Test the HTTP client
+        run: python -m pytest -q tests/test_http_client.py tests/test_tls_handshake.py tests/test_tls_intermediates.py
+
   # `pip install commoner-probe` is what most users get. Nothing tested it:
   # every matrix entry above installs [pdf,http,dev], so a new top-level
   # `import requests` in any adapter would stay green here and break every

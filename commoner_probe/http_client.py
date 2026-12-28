@@ -141,7 +141,11 @@ def _get_robot_parser(url: str, *, user_agent: str = USER_AGENT) -> urllib.robot
         rp.set_url(robots_url)
         try:
             req = urllib.request.Request(robots_url, headers={"User-Agent": user_agent})
-            with urllib.request.urlopen(req, timeout=ROBOTS_TIMEOUT_SEC) as resp:
+            # Without the intermediates, a site with an incomplete chain would
+            # fail here, and failing open would ignore its rules.
+            with urllib.request.urlopen(
+                req, timeout=ROBOTS_TIMEOUT_SEC, context=verifying_context()
+            ) as resp:
                 raw = resp.read()
             rp.parse(raw.decode("utf-8", errors="replace").splitlines())
         except urllib.error.HTTPError as err:
@@ -209,6 +213,11 @@ try:
     import requests  # type: ignore[import]
 except ModuleNotFoundError:
     requests = None  # type: ignore[assignment]
+
+try:
+    import certifi
+except ImportError:
+    certifi = None  # type: ignore[assignment]
 
 
 class _CaseInsensitiveHeaders(dict):
@@ -343,11 +352,42 @@ class TLSVerificationDisabled(UserWarning):
     """
 
 
+_INTERMEDIATES = Path(__file__).with_name("certs") / "intermediates.pem"
+
+
+def _add_intermediates(ctx: ssl.SSLContext) -> ssl.SSLContext:
+    """Let *ctx* complete the chain for servers that omit an intermediate.
+
+    Python 3.13 sets VERIFY_X509_PARTIAL_CHAIN, which would turn each of these
+    into a trust anchor. Clearing it keeps the rule that a chain must end at a
+    trusted root.
+    """
+    ctx.load_verify_locations(cafile=str(_INTERMEDIATES))
+    ctx.verify_flags &= ~ssl.VERIFY_X509_PARTIAL_CHAIN
+    return ctx
+
+
+def verifying_context() -> ssl.SSLContext:
+    """A verifying context that also knows the intermediates in ``certs/``.
+
+    Several government servers send a certificate without its intermediate.
+    Browsers fetch the missing one, and Python doesn't, so verification fails
+    on a genuine site.
+
+    The system's own roots can be years old, so certifi's are added when it's
+    installed. SSL_CERT_FILE and SSL_CERT_DIR name the user's choice of roots,
+    and nothing is added to that choice.
+    """
+    ctx = ssl.create_default_context()
+    if certifi is not None and not ({"SSL_CERT_FILE", "SSL_CERT_DIR"} & os.environ.keys()):
+        ctx.load_verify_locations(cafile=certifi.where())
+    return _add_intermediates(ctx)
+
+
 def _tls_context(
     verify: bool, ca_bundle: str | None, *, legacy_tls: bool = False
-) -> ssl.SSLContext | None:
+) -> ssl.SSLContext:
     """The stdlib context for a verify/ca_bundle/legacy_tls combination."""
-    ctx: ssl.SSLContext | None = None
     if not verify:
         warnings.warn(
             "TLS certificate verification is OFF for this session. Record the "
@@ -360,9 +400,9 @@ def _tls_context(
     elif ca_bundle:
         ctx = ssl.create_default_context()
         ctx.load_verify_locations(cafile=ca_bundle)
-    elif legacy_tls:
-        ctx = ssl.create_default_context()
-    if ctx is not None and legacy_tls:
+    else:
+        ctx = verifying_context()
+    if legacy_tls:
         ctx.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
     return ctx
 
@@ -511,8 +551,7 @@ class StdlibSession:
         self.rate_limit_sec = rate_limit_sec
         self._cookie_jar = http.cookiejar.CookieJar()
         self.cookies = self._cookie_jar
-        # None keeps urllib's default, verifying context. Anything else is a
-        # caller decision, and verify=False warns so the run log carries it.
+        # verify=False is a caller decision, and it warns so the run log carries it.
         self._ssl_context = _tls_context(verify, ca_bundle, legacy_tls=legacy_tls)
 
     def get(self, url: str, *, respect_robots: bool = True, **kwargs: Any) -> StdlibResponse:
@@ -572,8 +611,7 @@ class StdlibSession:
             urllib.request.HTTPCookieProcessor(self._cookie_jar),
             self._redirect_handler(),
         ]
-        if self._ssl_context is not None:
-            handlers.append(urllib.request.HTTPSHandler(context=self._ssl_context))
+        handlers.append(urllib.request.HTTPSHandler(context=self._ssl_context))
         opener = urllib.request.build_opener(*handlers)
         try:
             with opener.open(req, timeout=timeout) as resp:
@@ -612,6 +650,11 @@ class StdlibSession:
 
 
 if requests is not None:
+    from requests.adapters import HTTPAdapter
+    from urllib3.connection import HTTPSConnection
+    from urllib3.connectionpool import HTTPSConnectionPool
+    from urllib3.util.ssl_ import create_urllib3_context, resolve_cert_reqs
+
     try:
         from requests_cache import CachedSession  # type: ignore[import]
 
@@ -632,6 +675,64 @@ if requests is not None:
             s.headers.update({"User-Agent": USER_AGENT})
             return s
 
+    class _TlsContextAdapter(HTTPAdapter):
+        """An adapter that connects with one prepared SSL context."""
+
+        def __init__(self, ssl_context: ssl.SSLContext) -> None:
+            self._ssl_context = ssl_context
+            super().__init__()
+
+        def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+            pool_kwargs["ssl_context"] = self._ssl_context
+            return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
+
+        def proxy_manager_for(self, proxy, **proxy_kwargs):
+            proxy_kwargs["ssl_context"] = self._ssl_context
+            return super().proxy_manager_for(proxy, **proxy_kwargs)
+
+    class _ChainCompletingConnection(HTTPSConnection):
+        """Verifies with the intermediates in a context of its own.
+
+        urllib3 loads the roots and the client certificate INTO the context it
+        is given. A context shared between connections therefore carries one
+        call's roots and identity into the next, so each connection builds one.
+        An unverified connection is left to urllib3.
+        """
+
+        def connect(self):
+            if resolve_cert_reqs(self.cert_reqs) != ssl.CERT_NONE:
+                context = _add_intermediates(create_urllib3_context())
+                if not (self.ca_certs or self.ca_cert_dir):
+                    # Some versions of requests put the default roots in the
+                    # context that this one replaces, and name no bundle.
+                    context.load_verify_locations(requests.adapters.DEFAULT_CA_BUNDLE_PATH)
+                self.ssl_context = context
+            return super().connect()
+
+    class _ChainCompletingPool(HTTPSConnectionPool):
+        ConnectionCls = _ChainCompletingConnection
+
+    class _DefaultTlsAdapter(HTTPAdapter):
+        """Adds the intermediates to every verified connection.
+
+        They work with any set of roots, including one that REQUESTS_CA_BUNDLE
+        names, because they never become roots themselves. A SOCKS proxy has a
+        pool class of its own and keeps it.
+        """
+
+        def init_poolmanager(self, *args, **kwargs):
+            super().init_poolmanager(*args, **kwargs)
+            _complete_chains(self.poolmanager)
+
+        def proxy_manager_for(self, *args, **kwargs):
+            return _complete_chains(super().proxy_manager_for(*args, **kwargs))
+
+    def _complete_chains(manager):
+        classes = manager.pool_classes_by_scheme
+        if classes["https"] is HTTPSConnectionPool:
+            manager.pool_classes_by_scheme = {**classes, "https": _ChainCompletingPool}
+        return manager
+
     class RetrySession:
         """requests.Session wrapper with SSRF guard, per-domain rate-limit,
         and 5xx backoff. Preserves the .get() / .headers interface.
@@ -645,20 +746,8 @@ if requests is not None:
             # an explicit choice on every call.
             self._verify: bool | str | None = None
             if legacy_tls:
-                from requests.adapters import HTTPAdapter
-
-                ssl_ctx = _tls_context(verify, ca_bundle, legacy_tls=True)
-
-                class _LegacyTlsAdapter(HTTPAdapter):
-                    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
-                        pool_kwargs["ssl_context"] = ssl_ctx
-                        return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
-
-                    def proxy_manager_for(self, proxy, **proxy_kwargs):
-                        proxy_kwargs["ssl_context"] = ssl_ctx
-                        return super().proxy_manager_for(proxy, **proxy_kwargs)
-
-                self._session.mount("https://", _LegacyTlsAdapter())
+                self._session.mount(
+                    "https://", _TlsContextAdapter(_tls_context(verify, ca_bundle, legacy_tls=True)))
                 if not verify:
                     self._verify = False
                 elif ca_bundle:
@@ -668,6 +757,8 @@ if requests is not None:
                 self._verify = False
             elif ca_bundle:
                 self._verify = ca_bundle
+            else:
+                self._session.mount("https://", _DefaultTlsAdapter())
             if self._verify is not None:
                 self._session.verify = self._verify
             self.rate_limit_sec = rate_limit_sec

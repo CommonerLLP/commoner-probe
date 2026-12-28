@@ -137,7 +137,7 @@ def _nfc(text: str) -> str:
 
 
 def _int_or_none(text: str) -> int | None:
-    return int(text) if text.strip().isdigit() else None
+    return int(text) if text.strip().isdecimal() else None
 
 
 def _normalize_inspection_row(row: dict[str, Any], inspector: str) -> dict[str, Any]:

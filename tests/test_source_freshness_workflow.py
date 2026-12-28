@@ -50,8 +50,7 @@ def test_pr_step_uses_the_bot_branch_and_only_the_generated_files():
     assert re.search(r"^\s+branch: bot/source-freshness$", text, re.M)
     match = re.search(r"^\s+add-paths: \|\n((?:\s+[^\s:]+\n)+)", text, re.M)
     assert match
-    # README.md carries the generated status table between its markers.
-    assert match.group(1).split() == ["README.md", "SOURCES.md", "staleness/sources.json"]
+    assert match.group(1).split() == ["SOURCES.md", "staleness/sources.json"]
 
 
 def test_state_download_is_tolerant_of_failure_and_authenticated():
@@ -107,3 +106,12 @@ def test_state_download_falls_back_to_empty_when_an_api_call_fails():
 def test_state_is_saved_before_the_pr_step():
     text = _text()
     assert text.index("- name: Save state") < text.index("- name: Open or update the PR")
+
+
+def test_readme_links_to_the_live_status_table_and_holds_no_copy():
+    # PyPI freezes the README at each release, so a copied table goes stale
+    # there. The link is absolute because PyPI doesn't resolve relative ones.
+    readme = _README.read_text(encoding="utf-8")
+    section = readme.split("## Source status", 1)[1].split("\n## ", 1)[0]
+    assert "https://github.com/CommonerLLP/commoner-probe/blob/master/SOURCES.md" in section
+    assert "|---|" not in section
