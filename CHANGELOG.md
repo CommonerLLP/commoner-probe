@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.32.0 — 2026-12-29
+
+**An unreadable count is now `null` in `aangan_profile`, and no longer stops
+the run.** A cell such as `¹8` used to raise `ValueError`. Re-run any centre
+whose profile failed to parse.
+
+**`mines-dmft` now verifies TLS certificates.** Earlier versions turned the
+check off without a warning. Re-run any `mines-dmft` download whose source you
+must be able to prove.
+
+This release is a MINOR. It adds two modules, `bihar_aangan` and
+`wcd_dashboard`, and `http_client.verifying_context`. Nothing is renamed or
+removed.
+
+### Added
+
+- **`bihar_aangan`.** Harvests Anganwadi centre locations from the Bihar ICDS
+  map service, one sector at a time, and archives the public report tables. It
+  drops the worker's mobile number unless you pass `--include-pii`. It flags
+  duplicate districts and tables that contain only zeros. Run
+  `python -m commoner_probe.bihar_aangan gis --out DIR` or
+  `python -m commoner_probe.bihar_aangan reports --out DIR`.
+- **`wcd_dashboard`.** Reads the yearly State fund tables and State metrics
+  from the Anganwadi Services dashboard of the Ministry of Women and Child
+  Development, 2016 to 2024. Run
+  `python -m commoner_probe.wcd_dashboard --out DIR`.
+- **Two manifest schemas:** `manifest_bihar_aangan` and
+  `manifest_wcd_dashboard`.
+- **`http_client.verifying_context`.** Returns the verifying TLS context that
+  every session now uses.
+
+### Fixed
+
+- **Sites that omit an intermediate certificate now verify.** `dea.gov.in`,
+  `dmf.odisha.gov.in`, `api.amu.ac.in`, `wcd.gov.in` and `tribal.nic.in` failed
+  with `CERTIFICATE_VERIFY_FAILED`. The package ships the four missing
+  intermediates in `commoner_probe/certs/`. They only complete a chain. A site
+  must still chain to a trusted root, from your own bundle if you set one.
+- **The `robots.txt` check reaches those sites too.** It failed on the same
+  certificates and then allowed every path.
+- **Digits that `int()` cannot read no longer raise.** `str.isdigit()` accepts
+  characters such as `¹`. The same defect is fixed in `admin_units`,
+  `audit_pdf_index`, `gridview`, `parliament_qa_api` and
+  `sec_edgar_submissions`. Each now takes its own "not a number" path.
+
+### Changed
+
+- **The README links to the live source status table.** It held a copy, which
+  PyPI froze at each release. `scripts/check_sources.py` no longer takes
+  `--readme`.
+
 ## 0.31.0 — 2026-12-21
 
 **`Supervisor.run()` now waits out a stalled source, and can raise
