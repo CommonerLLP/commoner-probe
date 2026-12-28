@@ -11,7 +11,7 @@ The weekly source freshness check writes this table. For what each status means,
 | Andhra Pradesh government orders (School Education) | goir.ap.gov.in | `broken` | 2026-10-05 | ControlFailed: the positive control GoQuery(department='SE', from_date='13-05-2025', to_date='13-05-2025', go_no='19', go_type='1', text='') against https://goir.ap.gov.in/ raised ValueError: URL reje |
 | CAG State Finance Accounts Vol-II (Gujarat) | cag.gov.in | `broken` | 2026-12-21 | document: PermissionError: Disallowed by robots.txt: https://d1jmc0u14z2tmp.cloudfront.net/uploads/state_accounts_report/account-report-FA-VOL-II-2024-25-069c52af8d4f245-78414170.pdf |
 | Detailed Demands for Grants (DEA, card template) | dea.gov.in | `broken` | 2026-10-05 | document: TLS handshake failed: SSLError: HTTPSConnectionPool(host='dea.gov.in', port=443): Max retries exceeded with url: /files/detail_demands_grants_documents/Final%20DDG%20%282026-27%29%20MoF-1.pd |
-| India Code state Acts (West Bengal) | indiacode.nic.in | `broken` | 2026-12-14 | no record has all required fields: key, short_title, instrument_type, source_url |
+| India Code state Acts (West Bengal) | indiacode.gov.in | `broken` | 2026-12-14 | no record has all required fields: key, short_title, instrument_type, source_url |
 | NITI Aayog Annual Reports (English) | www.niti.gov.in | `broken` | 2026-10-05 | PermissionError: Disallowed by robots.txt: https://www.niti.gov.in/publication/annual-report |
 | PRS MP Track, Lok Sabha | prsindia.org | `broken` | 2026-11-23 | ValueError: PRS MP Track page did not expose a CSV download link |
 | PRS MP Track, Rajya Sabha | prsindia.org | `broken` | 2026-11-23 | ValueError: PRS MP Track page did not expose a CSV download link |

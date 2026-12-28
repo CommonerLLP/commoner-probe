@@ -244,11 +244,11 @@ commoner-probe state-assembly \
 
 ### State Acts, amendments, rules, and notifications (India Code)
 
-India Code (indiacode.nic.in) is the government's own statutory-instrument
+India Code (indiacode.gov.in) is the government's own statutory-instrument
 archive: every state's Acts plus their amendments, rules, regulations,
 notifications, orders, circulars, ordinances, and statutes, each with a
-downloadable PDF. `indiacode` enumerates a state's full Act catalog and
-parses every instrument found on each Act's page.
+downloadable PDF. `indiacode` lists a state's full catalogue and links each
+instrument to its Act.
 
 ```bash
 commoner-probe indiacode --out data/indiacode --states "West Bengal"

@@ -209,17 +209,18 @@ The CSV header currently emitted by MCA CDM is:
 
 One record per Act, amendment, rule, regulation, notification, order,
 circular, ordinance, or statute produced by `commoner-probe indiacode`.
-Source verified live 2026-07 against indiacode.nic.in.
+Source verified live 2026-12-29 against indiacode.gov.in.
 
 | Field | Type | Required | Enum / format | Provenance |
 |---|---|---|---|---|
-| `key` | string | yes | `"INDIACODE\|{state_handle}\|{act_handle}\|{instrument_type}\|{lang}[\|{filename}]"` | indiacode.py |
+| `key` | string | yes | `"INDIACODE\|{state_handle}\|{item_handle}\|{instrument_type}\|{file id}"`. Ends in `-` when there is no file | indiacode.py |
 | `kind` | string | yes | `"indiacode_instrument"` | indiacode.py |
 | `record_type` | string | yes | `"indiacode_instrument"` | indiacode.py |
-| `source` | string | yes | `"indiacode.nic.in"` | indiacode.py |
+| `source` | string | yes | `"indiacode.gov.in"`, or `"indiacode.nic.in"` before the site moved | indiacode.py |
 | `state` | string | yes | State/UT name | indiacode.py |
 | `state_handle` | string\|null | cond | India Code parent-collection handle | indiacode.py |
-| `act_handle` | string\|null | cond | India Code item handle for this Act | indiacode.py |
+| `act_handle` | string\|null | cond | Handle of the parent Act. Null when the site lists no such Act | indiacode.py |
+| `item_handle` | string\|null | cond | Handle of the instrument itself | indiacode.py |
 | `act_id` | string\|null | cond | Site's internal "Act ID" metadata field | indiacode.py |
 | `act_no` | string\|null | cond | "Act Number" metadata field | indiacode.py |
 | `act_year` | string\|null | cond | "Act Year" metadata field | indiacode.py |
@@ -227,13 +228,15 @@ Source verified live 2026-07 against indiacode.nic.in.
 | `department` | string\|null | cond | "Department" metadata field | indiacode.py |
 | `act_type` | string\|null | cond | "Type" metadata field, e.g. `"STATE"` | indiacode.py |
 | `location` | string\|null | cond | "Location" metadata field | indiacode.py |
-| `instrument_type` | string\|null | cond | `act`, `rule`, `regulation`, `notification`, `order`, `circular`, `ordinance`, `statute` | indiacode.py |
+| `instrument_type` | string\|null | cond | `act`, `rule`, `regulation`, `notification`, `order`, `circular`, `ordinance`, `statute`, `act_amendment`, `schedule`, `schedule_order`, `appendix`, `annexure`, `form`. Null for a type this package does not know | indiacode.py |
+| `repealed` | boolean\|null | cond | The site's own flag | indiacode.py |
 | `is_amendment` | boolean\|null | cond | `true` when the instrument's description matches `/\bamendment\b/i`; always `false` for `instrument_type = "act"` | indiacode.py |
 | `instrument_date` | string\|null | cond | Date as shown on the site (not normalized) | indiacode.py |
 | `description` | string\|null | cond | English description; the Act's own `short_title` for `instrument_type = "act"` | indiacode.py |
 | `description_hi` | string\|null | cond | Hindi description, when present | indiacode.py |
-| `lang` | string\|null | cond | `en` or `hi` | indiacode.py |
-| `actid` | string\|null | cond | Site's per-Act subordinate-document folder key; `null` for the Act's own record | indiacode.py |
+| `lang` | string\|null | cond | `en` or `hi`, read from the file names and their order. The site does not state it. Null when there is no clue | indiacode.py |
+| `actid` | string\|null | cond | The site's longer key for the parent Act | indiacode.py |
+| `source_md5` | string\|null | cond | The site's checksum of the stored file. Need not match the saved bytes | indiacode.py |
 | `filename` | string\|null | cond | Source filename, e.g. `"32.pdf"` | indiacode.py |
 | `source_url` | string\|null | cond | Absolute PDF URL | indiacode.py |
 | `dest` | string\|null | cond | Local path relative to corpus `out_dir`; present after download | indiacode.py |

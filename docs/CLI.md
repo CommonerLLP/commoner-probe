@@ -926,14 +926,20 @@ commoner-probe debates \
 commoner-probe indiacode --out data/indiacode --states "West Bengal,Sikkim"
 ```
 
-Acquires India Code (indiacode.nic.in) state statutory instruments: the Act
-itself plus every Rule, Regulation, Notification, Order, Circular, Ordinance,
-and Statute found on that Act's page. Amendments are not a distinct category
-on the site — they surface as Notification (occasionally Rule) rows whose
-description contains "Amendment"; each record's `is_amendment` flag is
-derived from that text. `--list-states` prints the bundled state -> parent-
-handle registry (36 states/UTs); Central Acts are a separate collection tree
-and out of scope.
+Acquires state Acts from India Code (`indiacode.gov.in`), with every rule,
+regulation, notification, order, circular, ordinance, statute, amendment, form,
+schedule and appendix made under them. Sections hold no file and are left out.
+Central Acts are out of scope. `--list-states` prints the 36 states and union
+territories.
+
+The site moved in 2026 and gave every document a new handle. **Use a new `--out`.**
+Join old and new records on `act_id` or `actid`. The handles do not match.
+
+The site changes some PDFs as it sends them, so one document can have a new
+`sha256` on each download. Compare `source_md5` to see whether a document changed.
+
+A large state is slow to list: Uttar Pradesh takes about 25 minutes before its
+first download.
 
 ```bash
 commoner-probe indiacode --list-states
@@ -948,7 +954,7 @@ commoner-probe indiacode --out data/indiacode --all-states --max-acts 5
 | `--list-states` | off | Print the state -> parent-handle table and exit |
 | `--max-acts` | — | Stop after N Acts per state (smoke-test brake) |
 | `--no-download` | off | Record instruments without downloading PDFs |
-| `--rpp` | `100` | Results per browse page (India Code enumeration) |
+| `--rpp` | `100` | Results per listing page |
 | `--dry-run` | off | Emit one planning record per state without fetching |
 
 ### `commoner-probe legacy-dspace` — legacy DSpace (XMLUI/JSPUI) portals
@@ -969,9 +975,8 @@ Digital Library (DSpace 6.3, 2,922 items). Metadata-only by default; use
 `--download` to also fetch bitstream PDFs. `--dry-run` lists candidate
 handles from the browse index without fetching item pages.
 
-Distinct from `commoner-probe indiacode`, which targets indiacode.nic.in's
-JSPUI theme specifically (different browse-page markup) — the two adapters
-are kept separate rather than forcing one regex set across both themes.
+Distinct from `commoner-probe indiacode`, which reads a DSpace 9 site through its
+REST API. This command reads the HTML of older installs.
 
 ### `commoner-probe koha` — Koha public REST APIs
 

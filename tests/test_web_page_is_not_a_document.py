@@ -209,7 +209,8 @@ def test_dspace_bitstreams(tmp_path):
 def test_india_code_instruments(tmp_path):
     probe = IndiaCodeProbe.__new__(IndiaCodeProbe)
     probe.session, probe.out_dir, probe.sleep = _Session(PAGE), tmp_path, 0
-    record = {"source_url": "https://x.gov.in/a.pdf", "state": "WB", "act_handle": "1",
+    record = {"key": "INDIACODE|38|2|act|f", "item_handle": "2",
+              "source_url": "https://x.gov.in/a.pdf", "state": "WB", "act_handle": "1",
               "instrument_type": "act", "lang": "en", "filename": "a.pdf"}
     probe.download_instrument(record)
     assert record["status"] == "fetch_error" and "sha256" not in record

@@ -841,7 +841,7 @@ class ManifestBillRecord:
 @dataclass
 class ManifestIndiaCodeRecord:
     """One India Code state Act / amendment / rule / notification instrument
-    (kind='indiacode_instrument', indiacode.nic.in)."""
+    (kind='indiacode_instrument')."""
 
     key: str
     kind: str
@@ -852,6 +852,7 @@ class ManifestIndiaCodeRecord:
     probed_at: str
     state_handle: str | None = None
     act_handle: str | None = None
+    item_handle: str | None = None
     act_id: str | None = None
     act_no: str | None = None
     act_year: str | None = None
@@ -861,6 +862,7 @@ class ManifestIndiaCodeRecord:
     location: str | None = None
     instrument_type: str | None = None
     is_amendment: bool | None = None
+    repealed: bool | None = None
     instrument_date: str | None = None
     description: str | None = None
     description_hi: str | None = None
@@ -869,6 +871,7 @@ class ManifestIndiaCodeRecord:
     filename: str | None = None
     source_url: str | None = None
     dest: str | None = None
+    source_md5: str | None = None
     sha256: str | None = None
     error: str | None = None
 

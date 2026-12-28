@@ -26,9 +26,7 @@ from commoner_probe.go_issue_register import (
     GoQuery,
     document_url,
 )
-from commoner_probe.statute_dspace import HEADERS as INDIACODE_HEADERS
 from commoner_probe.statute_dspace import IndiaCodeProbe
-from commoner_probe.statute_dspace import parse_browse_page as parse_indiacode_browse
 
 from ._shared import SCRATCH
 
@@ -123,8 +121,8 @@ def _neva_depth() -> dict:
 
 # The West Bengal Public Libraries Act, 1979: the record that statute_dspace.py
 # cites as its verified example.
-_INDIACODE_STATE, _INDIACODE_STATE_HANDLE = "West Bengal", "2512"
-_INDIACODE_SENTINEL_HANDLE = "14547"
+_INDIACODE_STATE, _INDIACODE_STATE_HANDLE = "West Bengal", "38"
+_INDIACODE_SENTINEL_HANDLE = "614915"
 
 
 @functools.cache
@@ -143,10 +141,8 @@ def _indiacode_records() -> list[dict]:
 
 
 def _indiacode_total() -> int:
-    """How many Acts the West Bengal collection lists, from the browse banner."""
-    text = _indiacode_probe()._get(
-        f"/handle/123456789/{_INDIACODE_STATE_HANDLE}/browse?type=dateissued&rpp=5&offset=0")
-    return parse_indiacode_browse(text)[2]
+    """How many Acts the site lists for West Bengal."""
+    return _indiacode_probe().count_acts(_INDIACODE_STATE_HANDLE)
 
 
 def _indiacode_sentinel() -> dict | None:
@@ -292,10 +288,10 @@ SOURCES = [
            # sessions or its member roster.
            total=lambda: _neva_depth()["members_count"] or 0,
            freshness=(CountFloor(),)),
-    Source(id="indiacode", label="India Code state Acts (West Bengal)", host="indiacode.nic.in",
+    Source(id="indiacode", label="India Code state Acts (West Bengal)", host="indiacode.gov.in",
            fetch=_indiacode_records,
            required=("key", "short_title", "instrument_type", "source_url"),
-           document=lambda r: r["source_url"], document_headers=INDIACODE_HEADERS,
+           document=lambda r: r["source_url"],
            total=_indiacode_total,
            freshness=(Sentinel(_indiacode_sentinel, lambda r: r["short_title"] or "", "Public Libraries"),
                       CountFloor())),
