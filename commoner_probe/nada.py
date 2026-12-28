@@ -10,8 +10,8 @@ This module talks to *an instance*, selected by ``base_url``; two are verified:
 Contract (live-verified 2026-07-31 against microdata.gov.in from US egress; no
 India relay required):
 
-1. ``robots.txt`` 404s on microdata.gov.in, and this package fails open on 404
-   (only 401/403 mean disallow-all), so the crawl is permitted with the robots
+1. ``robots.txt`` 404s on microdata.gov.in, and this package reads an
+   HTTP error on that file as "no rules", so the crawl is permitted with the robots
    check left on.
 2. **Study routes key on the DDI ``idno``, not the numeric id.**
    ``/api/catalog/1`` returns HTTP 400 ``{"status":"failed",

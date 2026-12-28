@@ -113,25 +113,19 @@ def _uncached(session: Any):
 def _get_robot_parser(url: str, *, user_agent: str = USER_AGENT) -> urllib.robotparser.RobotFileParser:
     """Return a cached RobotFileParser for the domain of *url*.
 
-    Fail-open: if robots.txt cannot be fetched (network error, timeout, 404,
-    etc.) the returned parser allows all paths. Government portals routinely
-    omit robots.txt; a fetch failure must never block legitimate archival work.
+    Only a rule that the site publishes can refuse a path. If robots.txt cannot
+    be read (an HTTP error, a timeout, a network error), every path is allowed.
+    RFC 9309 section 2.3.1.3 says that a crawler may access any resource when
+    the file answers 4xx, and that includes 401 and 403. Two government hosts
+    answer 403 for the file and 200 for the documents. For a 5xx the RFC says
+    to assume a ban. This client allows it, because government servers often
+    fail on a path they do not have.
 
-    Unlike ``RobotFileParser.read()`` — which calls ``urlopen`` with no timeout
-    and can hang indefinitely against a host that never responds — this fetches
-    robots.txt with a bounded ``ROBOTS_TIMEOUT_SEC`` timeout, then hands the body
-    to ``RobotFileParser.parse``. HTTP-status handling mirrors ``read()``:
-    401/403 disallow everything, other failures fail open.
+    ``RobotFileParser.read()`` calls ``urlopen`` with no timeout and can hang on
+    a host that never responds. This fetch stops after ``ROBOTS_TIMEOUT_SEC``.
 
-    *user_agent* is used for the robots.txt fetch itself and is part of the
-    cache key — the fetch identity must match the identity that will actually
-    request pages, or the check is meaningless. One WAF-gated government
-    portal (mha.gov.in, verified 2026-07-09) returns 403 for commoner-probe's
-    default URL-bearing User-Agent specifically (the same class of
-    false-positive documented for indiabudget.gov.in in ``budget/probe.py``'s
-    ``BUDGET_USER_AGENT``), which this fail-open design would otherwise turn
-    into a real robots block via the 401/403 branch below — even though the
-    site has no robots.txt at all.
+    *user_agent* is used for the robots.txt fetch and is part of the cache key.
+    The identity that asks must be the identity that requests the pages.
     """
     parsed = urlparse(url)
     key = (parsed.netloc, user_agent)
@@ -148,15 +142,7 @@ def _get_robot_parser(url: str, *, user_agent: str = USER_AGENT) -> urllib.robot
             ) as resp:
                 raw = resp.read()
             rp.parse(raw.decode("utf-8", errors="replace").splitlines())
-        except urllib.error.HTTPError as err:
-            # Mirror RobotFileParser.read(): unauthorized/forbidden robots.txt
-            # means "disallow all"; any other 4xx/5xx falls through to fail-open.
-            if err.code in (401, 403):
-                rp.disallow_all = True
-            else:
-                rp.allow_all = True
         except Exception:
-            # Network error, timeout, or malformed body — fail open.
             rp.allow_all = True
         _robot_parsers[key] = rp
     return _robot_parsers[key]

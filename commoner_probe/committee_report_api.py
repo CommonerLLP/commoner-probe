@@ -627,8 +627,7 @@ class CommitteeProbe(BaseProbe):
                         # respect_robots=False is deliberate and narrow. RS PDFs
                         # live on bucketapi.rajyasabha.digital, an S3-style bucket
                         # whose /robots.txt returns HTTP 403 (AccessDenied).
-                        # http_client reads that as disallow-all, but RFC 9309
-                        # §2.3.1.4 treats a 4xx robots.txt as "no restrictions".
+                        # RFC 9309 §2.3.1.3 reads a 4xx robots.txt as no rules.
                         # An RS PDF on any other host, and every LS PDF, keeps
                         # the robots check.
                         on_bucket = urlparse(rec["pdf_url"]).hostname == RS_PDF_BUCKET_HOST

@@ -85,9 +85,7 @@ TEXT_LAYER_MIN_CHARS = 200
 # mha.gov.in's Akamai WAF returns 403 (not 404) for commoner-probe's default
 # User-Agent — because it contains a URL scheme, the same false-positive
 # already documented for indiabudget.gov.in in budget/probe.py's
-# BUDGET_USER_AGENT. A 403 on the robots.txt fetch itself would otherwise be
-# read as a real "disallow all" (see http_client._get_robot_parser) even
-# though mha.gov.in has no robots.txt. Verified live 2026-07-09: this
+# BUDGET_USER_AGENT. mha.gov.in has no robots.txt. Verified live 2026-07-09: this
 # scheme-free form clears the WAF for both the robots.txt fetch and the
 # actual listing page.
 SCHEME_FREE_USER_AGENT = (
@@ -210,14 +208,9 @@ MINISTRY_DDG_PORTALS: tuple[MinistryDDGPortal, ...] = (
 #   acquisition adapter. Verify the whole path, not the half that is easy to run.
 # * Ministry of Civil Aviation (civilaviation.gov.in/Publication/demand-grants,
 #   5 docs 2022-23→2026-27, "table" template, titles read cleanly) serves
-#   HTTP 403 for /robots.txt itself. `_get_robot_parser` treats that as a
-#   disallow-all, so every fetch raises PermissionError. The
-#   SCHEME_FREE_USER_AGENT trick that cleared mha.gov.in's WAF was tried and
-#   does NOT clear this one (verified 2026-07-26). Worth noting for whoever
-#   decides: RFC 9309 §2.3.1.4 says a 4xx robots.txt means "no restrictions",
-#   so this repo's 403-means-disallow reading is stricter than the standard —
-#   but relaxing it would change fetch policy for every source at once, which
-#   is not a call to make from inside one ministry's registry entry.
+#   HTTP 403 for /robots.txt itself. Until 0.33.0 the client read that as a ban
+#   and refused every fetch. It no longer does, so this ministry can be tried
+#   again.
 # * Ministry of Women and Child Development (wcd.gov.in/documents/budget +
 #   /documents/budget-archives, 13 docs, "card"-shaped but not the same
 #   markup as dea.gov.in's card template) is technically scrapeable but its
