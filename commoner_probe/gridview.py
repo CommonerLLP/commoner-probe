@@ -102,7 +102,7 @@ def numeric_columns(records: Sequence[dict]) -> list[str]:
     for k in records[0]:
         vals = [str(r.get(k, "")).replace(",", "").strip() for r in records]
         vals = [v for v in vals if v]
-        if vals and all(v.isdigit() for v in vals):
+        if vals and all(v.isdecimal() for v in vals):
             out.append(k)
     return out
 
@@ -121,7 +121,7 @@ def responsive_columns(series: dict[Any, Sequence[dict]],
     for k in keys:
         totals = {
             sum(int(str(r[k]).replace(",", "")) for r in recs
-                if str(r.get(k, "")).replace(",", "").strip().isdigit())
+                if str(r.get(k, "")).replace(",", "").strip().isdecimal())
             for recs in series.values()
         }
         out[k] = len(totals) > 1

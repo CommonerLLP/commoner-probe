@@ -59,7 +59,7 @@ def fetch_submissions(
     """
     ua = user_agent(contact)
     cik_text = str(cik).strip()
-    if not cik_text.isdigit() or int(cik_text) == 0 or len(cik_text) > 10:
+    if not cik_text.isdecimal() or int(cik_text) == 0 or len(cik_text) > 10:
         raise ValueError(f"CIK must be 1 to 10 digits, got {cik!r}")
     cik_int = int(cik_text)
     url = SUBMISSIONS_URL.format(cik=cik_int)

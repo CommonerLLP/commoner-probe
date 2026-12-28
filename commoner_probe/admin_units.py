@@ -333,7 +333,7 @@ def _state_key(state: object) -> str | None:
     text = str(state or "").strip()
     if not text:
         return None
-    return str(int(text)) if text.isdigit() else norm(text)
+    return str(int(text)) if text.isdecimal() else norm(text)
 
 
 def _code(value: object) -> str:
@@ -345,7 +345,7 @@ def _code(value: object) -> str:
     returned a string that is not a Census 2011 id and joins to nothing.
     """
     text = str(value or "").strip().strip('"')
-    if text.isdigit():
+    if text.isdecimal():
         return str(int(text))
     if re.fullmatch(r"\d+\.0+", text):
         return str(int(float(text)))
