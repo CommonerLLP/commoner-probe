@@ -651,7 +651,9 @@ class StdlibSession:
 
 if requests is not None:
     from requests.adapters import HTTPAdapter
-    from urllib3.util.ssl_ import create_urllib3_context
+    from urllib3.connection import HTTPSConnection
+    from urllib3.connectionpool import HTTPSConnectionPool
+    from urllib3.util.ssl_ import create_urllib3_context, resolve_cert_reqs
 
     try:
         from requests_cache import CachedSession  # type: ignore[import]
@@ -688,37 +690,43 @@ if requests is not None:
             proxy_kwargs["ssl_context"] = self._ssl_context
             return super().proxy_manager_for(proxy, **proxy_kwargs)
 
+    class _ChainCompletingConnection(HTTPSConnection):
+        """Verifies with the intermediates in a context of its own.
+
+        urllib3 loads the roots and the client certificate INTO the context it
+        is given. A context shared between connections therefore carries one
+        call's roots and identity into the next, so each connection builds one.
+        An unverified connection is left to urllib3.
+        """
+
+        def connect(self):
+            if resolve_cert_reqs(self.cert_reqs) != ssl.CERT_NONE:
+                self.ssl_context = _add_intermediates(create_urllib3_context())
+            return super().connect()
+
+    class _ChainCompletingPool(HTTPSConnectionPool):
+        ConnectionCls = _ChainCompletingConnection
+
     class _DefaultTlsAdapter(HTTPAdapter):
         """Adds the intermediates to every verified connection.
 
         They work with any set of roots, including one that REQUESTS_CA_BUNDLE
-        names, because they never become roots themselves.
-
-        urllib3 loads the roots INTO the context it is given. So each value of
-        ``verify`` gets its own context, or a root trusted for one call would
-        stay trusted for the next. ``verify=False`` keeps the behaviour of
-        requests, because urllib3 can't switch a context that checks hostnames
-        to CERT_NONE.
+        names, because they never become roots themselves. A SOCKS proxy has a
+        pool class of its own and keeps it.
         """
 
-        def __init__(self) -> None:
-            super().__init__()
-            self._by_roots: dict[bool | str, _TlsContextAdapter] = {}
+        def init_poolmanager(self, *args, **kwargs):
+            super().init_poolmanager(*args, **kwargs)
+            _complete_chains(self.poolmanager)
 
-        def send(self, request, stream=False, timeout=None, verify=True, cert=None, proxies=None):
-            adapter = super()
-            if verify is not False:
-                if verify not in self._by_roots:
-                    self._by_roots.setdefault(
-                        verify, _TlsContextAdapter(_add_intermediates(create_urllib3_context())))
-                adapter = self._by_roots[verify]
-            return adapter.send(request, stream=stream, timeout=timeout, verify=verify,
-                                cert=cert, proxies=proxies)
+        def proxy_manager_for(self, *args, **kwargs):
+            return _complete_chains(super().proxy_manager_for(*args, **kwargs))
 
-        def close(self) -> None:
-            for adapter in self._by_roots.values():
-                adapter.close()
-            super().close()
+    def _complete_chains(manager):
+        classes = manager.pool_classes_by_scheme
+        if classes["https"] is HTTPSConnectionPool:
+            manager.pool_classes_by_scheme = {**classes, "https": _ChainCompletingPool}
+        return manager
 
     class RetrySession:
         """requests.Session wrapper with SSRF guard, per-domain rate-limit,

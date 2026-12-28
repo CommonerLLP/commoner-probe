@@ -62,11 +62,12 @@ def _write(path, *certs, key=None):
 
 class _Ok(BaseHTTPRequestHandler):
     def do_GET(self):
+        body = b"known client" if self.connection.getpeercert() else b"ok"
         self.send_response(200)
-        self.send_header("Content-Length", "2")
+        self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(b"ok")
+        self.wfile.write(body)
 
     def log_message(self, *args):
         pass
@@ -88,6 +89,10 @@ def site(tmp_path, monkeypatch):
     leaf, leaf_key = _issue("localhost", intermediate, ca=False)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(_write(tmp_path / "leaf.pem", leaf, key=leaf_key))
+    root_path = _write(tmp_path / "root.pem", root[0])
+    client, client_key = _issue("client", root, ca=False)
+    context.load_verify_locations(cafile=root_path)
+    context.verify_mode = ssl.CERT_OPTIONAL
     server = _QuietServer(("127.0.0.1", 0), _Ok)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -96,7 +101,8 @@ def site(tmp_path, monkeypatch):
     _write(tmp_path / "intermediates.pem", intermediate[0])
     yield {
         "url": f"https://localhost:{server.server_port}/",
-        "root": _write(tmp_path / "root.pem", root[0]),
+        "root": root_path,
+        "client": _write(tmp_path / "client.pem", client, key=client_key),
         "unrelated": _write(tmp_path / "unrelated.pem", _issue("unrelated", ca=True)[0]),
     }
     server.shutdown()
@@ -133,6 +139,14 @@ def test_each_bundle_keeps_its_own_roots(site, session):
         session.get(site["url"], verify=site["unrelated"], timeout=10)
     with pytest.raises(requests.exceptions.SSLError):
         session.get(site["url"], verify=True, timeout=10)
+
+
+def test_a_client_certificate_is_sent_only_when_the_call_names_it(site, session):
+    def get(**kw):
+        return session.get(site["url"], verify=site["root"], timeout=10, **kw).text
+
+    assert get(cert=site["client"]) == "known client"
+    assert get() == "ok"
 
 
 def test_an_unverified_call_does_not_loosen_the_next_one(site, session):

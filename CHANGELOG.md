@@ -48,6 +48,9 @@ removed.
 
 ### Changed
 
+- **`commoner-probe[http]` needs `requests` 2.32.2 or later.** Version 2.31 reuses
+  a connection after the caller changes `verify` or `cert`, so a later request
+  can skip the check it asked for (CVE-2024-35195).
 - **The README links to the live source status table.** It held a copy, which
   PyPI froze at each release. `scripts/check_sources.py` no longer takes
   `--readme`.
