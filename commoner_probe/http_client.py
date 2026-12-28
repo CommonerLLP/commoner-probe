@@ -55,6 +55,7 @@ import http.cookiejar
 import json
 import os
 import random
+import re
 import ssl
 import time
 import types
@@ -327,6 +328,29 @@ def refuse_challenge(resp: Any, url: str, *, expect_body: bool = False) -> None:
     reason = challenge_reason(resp, expect_body=expect_body)
     if reason:
         raise ChallengeDetected(f"{url}: {reason}")
+
+
+# Paths that only the bot filters of F5 and Cloudflare use.
+_BOT_FILTER_PAGE = re.compile(rb"/TSPD/|/cdn-cgi/challenge-platform/")
+
+
+def is_web_page(body: bytes) -> bool:
+    """True when *body* starts as an HTML document."""
+    start = body[:512].removeprefix(b"\xef\xbb\xbf").lstrip().lower()
+    return start.startswith((b"<!doctype html", b"<html"))
+
+
+def refuse_web_page(body: bytes, url: str) -> None:
+    """Raise when a web page arrived where the caller expected a file.
+
+    A server can answer 200 with an error page or a bot check. Saved under the
+    file's name, that page reads as a downloaded document.
+    """
+    if not is_web_page(body):
+        return
+    if _BOT_FILTER_PAGE.search(body[:4096]):
+        raise ChallengeDetected(f"{url}: a bot filter answered, not the source")
+    raise ValueError(f"{url}: a web page arrived, not the file")
 
 
 class TLSVerificationDisabled(UserWarning):

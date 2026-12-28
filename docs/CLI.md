@@ -1027,6 +1027,12 @@ commoner-probe budget \
 | `--rbi-url` | RBI default | RBI State-Finances publication page to discover documents from |
 | `--dry-run` | off | Print manifest records without writing (offline for `union-budget`) |
 
+RBI's document host answers this tool with a bot check. The command does not try
+to pass it. It takes the file from the Internet Archive and records the capture in
+`wayback_url` and `wayback_timestamp`. A file with no whole copy there gets
+`status: error`. A full State Finances edition has about 185 files, and the
+archive is asked at most once every 4 seconds, so allow at least 25 minutes.
+
 ### `commoner-probe ckan` — CKAN open-data portal resources
 
 ```bash

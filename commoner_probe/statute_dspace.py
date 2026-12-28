@@ -55,7 +55,7 @@ from pathlib import Path
 from typing import Iterator
 
 from .base import safe_filename_segment
-from .http_client import make_session, read_capped_response
+from .http_client import is_web_page, make_session, read_capped_response, refuse_web_page
 
 BASE_URL = "https://indiacode.nic.in"
 
@@ -432,7 +432,8 @@ class IndiaCodeProbe:
                 f"{record['instrument_type']}_{record['lang']}_{record['filename']}"
             )
         )
-        if dest.exists() and dest.stat().st_size > 0:
+        if (dest.exists() and dest.stat().st_size > 0
+                and not is_web_page(dest.read_bytes())):
             record["dest"] = str(dest.relative_to(self.out_dir))
             record["status"] = "skipped_exists"
             record["sha256"] = hashlib.sha256(dest.read_bytes()).hexdigest()
@@ -441,9 +442,10 @@ class IndiaCodeProbe:
             r = self.session.get(record["source_url"], headers=HEADERS, timeout=60,
                                  respect_robots=False, stream=True)
             r.raise_for_status()
-            dest.parent.mkdir(parents=True, exist_ok=True)
             body = (read_capped_response(r) if hasattr(r, "iter_content")
                     else r.text.encode("utf-8"))
+            refuse_web_page(body, record["source_url"])
+            dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(body)
             record["dest"] = str(dest.relative_to(self.out_dir))
             record["status"] = "downloaded"

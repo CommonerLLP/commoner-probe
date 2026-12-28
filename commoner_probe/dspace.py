@@ -28,7 +28,7 @@ from html import unescape
 from pathlib import Path
 from typing import Any, Iterator
 
-from .http_client import get_capped, make_session
+from .http_client import get_capped, is_web_page, make_session, refuse_web_page
 
 DEFAULT_HANDLE_PREFIX = "123456789"
 
@@ -210,10 +210,12 @@ class LegacyDSpaceProbe:
         for path in record.get("bitstream_paths", []):
             filename = path.rsplit("/", 1)[-1]
             dest = self.pdf_dir / record["handle_id"] / filename
-            if dest.exists() and dest.stat().st_size > 0:
-                body = dest.read_bytes()
-            else:
+            may_be_page = dest.suffix.lower() in (".htm", ".html")
+            body = dest.read_bytes() if dest.exists() else b""
+            if not body or (is_web_page(body) and not may_be_page):
                 body = get_capped(self.session, self.base_url + path, timeout=120)
+                if not may_be_page:
+                    refuse_web_page(body, self.base_url + path)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(body)
                 if self.sleep:

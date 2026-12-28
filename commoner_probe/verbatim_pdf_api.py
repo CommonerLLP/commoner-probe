@@ -50,7 +50,7 @@ from typing import Iterator
 from urllib.parse import urlencode
 
 from .base import safe_filename_segment
-from .http_client import get_capped, make_session
+from .http_client import get_capped, is_web_page, make_session, refuse_web_page
 from .parliament_qa_api import date_in_range
 from .runlog import RunLog
 
@@ -286,11 +286,12 @@ class DebateProbe:
 
     def _download_pdf(self, url: str, dest: Path) -> tuple[str | None, str | None]:
         """Download the transcript PDF. Returns (rel_path, sha256) or (None, None)."""
-        if dest.exists() and dest.stat().st_size > 1000:
-            body = dest.read_bytes()
+        if (dest.exists() and dest.stat().st_size > 1000
+                and not is_web_page(body := dest.read_bytes())):
             return str(dest.relative_to(self.out_dir)), hashlib.sha256(body).hexdigest()
         try:
             body = get_capped(self.session, url, headers=PDF_HEADERS, timeout=120)
+            refuse_web_page(body, url)
         except Exception as exc:  # noqa: BLE001
             self.runlog.record_error(f"download:{url}", exc)
             return None, None
