@@ -80,6 +80,7 @@ include = ["commoner_probe*"]
 namespaces = false
 
 [tool.setuptools.package-data]
+"commoner_probe" = ["certs/*.pem"]
 "commoner_probe.schemas" = ["*.json"]
 "commoner_probe.example_topics" = ["*.json"]
 "commoner_probe.academia" = ["*.json"]

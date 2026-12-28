@@ -35,6 +35,9 @@ class CachingSession:
         self.disabled = False
         self.fetches = 0
 
+    def mount(self, prefix, adapter):
+        pass
+
     @contextmanager
     def cache_disabled(self):
         self.disabled = True
