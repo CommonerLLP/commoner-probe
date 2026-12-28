@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 
+import pytest
+
 from commoner_probe.drupal_publication_index import (
     PrsProbe,
     parse_mptrack_csv,
@@ -86,6 +88,22 @@ def test_parse_mptrack_download_does_not_double_encode():
     _, encoded_path = parse_mptrack_download(html)
     assert "%252F" not in encoded_path
     assert encoded_path.endswith("file_path=sites/default/files/17%20LS%20MP%20Track.csv")
+
+
+def test_parse_mptrack_download_accepts_a_numbered_link():
+    # The site replaced file paths with numbers in 2026.
+    html = "<a onclick=\"window.open('/mptrack/download?id=25', '_blank').focus();\">Download Data</a>"
+    assert parse_mptrack_download(html) == ("/mptrack/download?id=25", "/mptrack/download?id=25")
+
+
+@pytest.mark.parametrize("html", [
+    "<p>No download today</p>",
+    "window.open('/mptrack/download?id=', '_blank')",
+    "window.open('/mptrack/download?file_path=files/report.pdf', '_blank')",
+])
+def test_parse_mptrack_download_refuses_a_page_without_a_csv_link(html):
+    with pytest.raises(ValueError, match="CSV download link"):
+        parse_mptrack_download(html)
 
 
 def test_parse_mptrack_csv():
