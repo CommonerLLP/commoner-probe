@@ -1337,6 +1337,12 @@ reported, and `--no-control` says out loud that the empty result then proves
 nothing. The grid's document links are JavaScript calls rather than hrefs, and
 some orders arrive as Word files, so each saved file is named from the bytes.
 
+**`robots.txt` is not followed for `goir.ap.gov.in`.** The file asks every client
+to stay off the whole site. Government Orders are official public records and the
+server still answers, so the probe reads them. It keeps its real name and waits 5
+seconds between requests. The exception covers this one host, and it does not get
+around a bot filter, a captcha or a login.
+
 ### `commoner-probe doctor` — do the versions agree?
 
 ```bash

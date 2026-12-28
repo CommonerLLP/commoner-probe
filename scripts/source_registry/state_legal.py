@@ -3,6 +3,7 @@ import functools
 import itertools
 import re
 from datetime import date, timedelta
+from urllib.parse import urlparse
 
 from check_sources import (
     CountFloor,
@@ -17,7 +18,14 @@ from commoner_probe.assembly_portal import NEVA_UA, StateAssemblyCrawler
 from commoner_probe.audit_pdf_index import CAGAccountsProbe, get_state
 from commoner_probe.dmft.mines import MinesDmftProbe
 from commoner_probe.dspace import LegacyDSpaceProbe, parse_browse_page
-from commoner_probe.go_issue_register import AP_GOIR, GoIssueRegister, GoQuery, document_url
+from commoner_probe.go_issue_register import (
+    AP_GOIR,
+    EXEMPT_HOST_DELAY_SEC,
+    ROBOTS_EXEMPT_HOSTS,
+    GoIssueRegister,
+    GoQuery,
+    document_url,
+)
 from commoner_probe.statute_dspace import HEADERS as INDIACODE_HEADERS
 from commoner_probe.statute_dspace import IndiaCodeProbe
 from commoner_probe.statute_dspace import parse_browse_page as parse_indiacode_browse
@@ -297,6 +305,9 @@ SOURCES = [
            record_date=lambda r: r["order_date"],
            # Msword orders are served from the same endpoint as PDFs.
            document=lambda r: r["document_url"], document_kind="any-non-html",
+           # The adapter's own exception and pace. See go_issue_register.
+           document_respect_robots=lambda url: urlparse(url).hostname not in ROBOTS_EXEMPT_HOSTS,
+           document_rate_limit_sec=EXEMPT_HOST_DELAY_SEC,
            freshness=(MaxAge(30),)),
     Source(id="cag-finance-accounts", label="CAG State Finance Accounts Vol-II (Gujarat)",
            host="cag.gov.in",
