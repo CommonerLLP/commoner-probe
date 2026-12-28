@@ -338,11 +338,16 @@ commoner-probe state-assembly-probe --portals gujarat,bla --include-councils
 ```bash
 commoner-probe mca-csr \
   --out data/mca-csr \
-  --years 2022-23
+  --years 2022-23,2023-24 \
+  --type-captcha
 ```
 
 Downloads CSV exports from the MCA CDM CSR data page and writes one
-`manifest.jsonl` record per financial year. Use `--dry-run` to print manifest
+`manifest.jsonl` record per financial year. MCA asks for a captcha on every
+export. With `--type-captcha` the command opens each image and waits for you to
+type it, once per year. It never answers a captcha itself. You can also download
+a CSV in a browser and save it in `--out` as `mca_csr_company_spend_<year>.csv`.
+The next run records that file. Use `--dry-run` to print manifest
 records without opening a network session.
 
 ### `commoner-probe mines-dmft` — Ministry of Mines / DMFT files
