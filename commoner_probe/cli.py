@@ -1139,6 +1139,7 @@ def koha_cmd(args: argparse.Namespace) -> None:
         per_page=args.per_page,
         embeds=args.embed,
         sleep=args.sleep,
+        log=lambda line: print(line, file=sys.stderr),
         emit=emit,
     )
     result = probe.probe(marc=args.marc, max_records=args.max_records, dry_run=args.dry_run)
@@ -1148,9 +1149,7 @@ def koha_cmd(args: argparse.Namespace) -> None:
             "derived_pages": result.derived_pages,
             "items": result.records,
         }, ensure_ascii=False))
-    else:
-        print(result.report, file=sys.stderr)
-    if result.failed_units:
+    if result.failed_units or result.marc_skipped:
         raise SystemExit(1)
 
 
