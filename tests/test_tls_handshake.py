@@ -126,6 +126,14 @@ def test_the_bundled_intermediate_completes_the_chain(site, session):
     assert session.get(site["url"], verify=site["root"], timeout=10).text == "ok"
 
 
+def test_the_default_roots_verify_a_site(site, session, monkeypatch):
+    # requests 2.32.2 to 2.32.4 put the default roots in a context of their own
+    # and pass no bundle path, so the replacement context must load them.
+    monkeypatch.setattr(requests.adapters, "DEFAULT_CA_BUNDLE_PATH", site["root"])
+    assert session.get(site["url"], timeout=10).text == "ok"
+    assert session.get(site["url"], verify=True, timeout=10).text == "ok"
+
+
 def test_the_intermediate_alone_is_not_trusted(site, session):
     with pytest.raises(requests.exceptions.SSLError):
         session.get(site["url"], verify=True, timeout=10)

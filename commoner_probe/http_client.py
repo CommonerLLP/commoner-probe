@@ -701,7 +701,12 @@ if requests is not None:
 
         def connect(self):
             if resolve_cert_reqs(self.cert_reqs) != ssl.CERT_NONE:
-                self.ssl_context = _add_intermediates(create_urllib3_context())
+                context = _add_intermediates(create_urllib3_context())
+                if not (self.ca_certs or self.ca_cert_dir):
+                    # Some versions of requests put the default roots in the
+                    # context that this one replaces, and name no bundle.
+                    context.load_verify_locations(requests.adapters.DEFAULT_CA_BUNDLE_PATH)
+                self.ssl_context = context
             return super().connect()
 
     class _ChainCompletingPool(HTTPSConnectionPool):
