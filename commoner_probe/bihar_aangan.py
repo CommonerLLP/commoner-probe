@@ -16,6 +16,7 @@ import io
 import json
 import os
 import re
+import sys
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -915,6 +916,20 @@ def crawl_public_reports(
     }
 
 
+def _visits_cmd(args: argparse.Namespace) -> int:
+    from .aangan_visits import find_projects, harvest_visits  # imports this module
+
+    session = make_session(rate_limit_sec=args.rate, verify=not args.insecure)
+    projects = [p for p in find_projects(session, args.districts)
+                if args.project in (None, p[1])]
+    if not projects:
+        raise SystemExit(f"no project {args.project} in the districts asked for")
+    counts = harvest_visits(Path(args.out), projects, args.fys, session=session,
+                            log=lambda line: print(line, file=sys.stderr, flush=True))
+    print(json.dumps(counts))
+    return 1 if counts["errors"] else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Bihar ICDS Aangan GIS and public report adapter")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -935,7 +950,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_rep.add_argument("--user-agent", default=None, help="Explicit User-Agent header override")
     p_rep.add_argument("--include-pii", action="store_true")
 
+    p_vis = sub.add_parser(
+        "visits", help="Harvest the visit register (ProgressReport3), one file per project and year",
+        epilog="example: visits --out data/visits --fys 2425 2526 --districts 209")
+    p_vis.add_argument("--out", required=True, help="Output directory")
+    p_vis.add_argument("--fys", nargs="+", required=True, metavar="YYZZ",
+                       help="Financial years, e.g. 2526 for 2025-26")
+    scope = p_vis.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--districts", nargs="+", metavar="CODE", help="District codes")
+    scope.add_argument("--all-districts", action="store_true",
+                       help="Every district. One year is about 540 reports")
+    p_vis.add_argument("--project", default=None, help="Only this project code")
+    p_vis.add_argument("--rate", type=float, default=1.0, help="Seconds between requests")
+    p_vis.add_argument("--insecure", action="store_true", help="Disable TLS verification explicitly")
+
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.cmd == "visits":
+        return _visits_cmd(args)
     if args.cmd == "gis":
         res = run_gis_harvest(
             Path(args.out),

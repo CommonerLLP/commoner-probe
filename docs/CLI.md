@@ -1059,6 +1059,36 @@ to pass it. It takes the file from the Internet Archive and records the capture 
 `status: error`. A full State Finances edition has about 185 files, and the
 archive is asked at most once every 4 seconds, so allow at least 25 minutes.
 
+### `python -m commoner_probe.bihar_aangan visits` — Bihar's register of Anganwadi visits
+
+```bash
+python -m commoner_probe.bihar_aangan visits \
+  --out data/visits \
+  --fys 2425 2526 \
+  --districts 209
+```
+
+One report holds every visit in one project for one financial year. Each report
+becomes one file, `slices/<year>/<district>_<project>.jsonl.gz`.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output directory |
+| `--fys` | required | Financial years, for example `2526` for 2025-26 |
+| `--districts` | one of these two is required | District codes |
+| `--all-districts` | | Every district. One year is about 540 reports |
+| `--project` | every project | Only this project code |
+| `--rate` | `1.0` | Seconds between requests |
+| `--insecure` | off | Turns off the TLS certificate check |
+
+A report counts as blank only when the portal prints "No Record Available". The
+run lists those in `confirmed_blank.jsonl`. Any other page without visits goes to
+`errors.jsonl`, no file is written, and the command exits 1. Run it again to
+fetch what failed. A large report can take 3 minutes.
+
+The rows hold inspectors' login names and free-text remarks, as the portal prints
+them. Check them before you publish.
+
 ### `commoner-probe ckan` — CKAN open-data portal resources
 
 ```bash

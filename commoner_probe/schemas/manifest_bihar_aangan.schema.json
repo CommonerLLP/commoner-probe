@@ -11,13 +11,18 @@
       "enum": [
         "bihar_aangan_gis_sector",
         "bihar_aangan_report_page",
-        "bihar_aangan_static_asset"
+        "bihar_aangan_static_asset",
+        "bihar_aangan_visit_slice"
       ]
     },
     "file": {"type": "string"},
     "bytes": {"type": "integer", "minimum": 0},
     "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "rows": {"type": "integer", "minimum": 0},
+    "fy": {"type": "string", "pattern": "^[0-9]{4}$"},
+    "district_code": {"type": "string"},
+    "project_code": {"type": "string"},
+    "stated_blank": {"type": "boolean", "description": "True when the portal itself says that the report has no records."},
     "source_url": {"type": "string"},
     "label": {"type": "string"},
     "url": {"type": "string"},
