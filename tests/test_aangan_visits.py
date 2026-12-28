@@ -110,6 +110,20 @@ def harvest(out, portal, fys=("2526",)):
     return av.harvest_visits(out, [("209", "1020902")], fys, session=portal, sleep_fn=lambda s: None)
 
 
+@pytest.mark.parametrize("pair", [("209", "../../x"), ("/tmp", "1"), ("209", ""), ("209", "१२")])
+def test_a_code_that_is_not_a_number_never_reaches_a_file_name(tmp_path, pair):
+    portal = _Portal(page())
+    with pytest.raises(ValueError, match="not a district or project code"):
+        av.harvest_visits(tmp_path / "out", [pair], ["2526"], session=portal)
+    assert portal.gets == 0 and not (tmp_path / "out").exists()
+
+
+def test_an_unset_gps_clock_is_kept_as_published():
+    cells = CELLS.copy()
+    cells[12] = "01/01/1970 05:30 AM"
+    assert av.parse_report(page(row(cells)), *ASK)[0]["inspected_at_gps"] == cells[12]
+
+
 def test_the_form_is_walked_in_order(tmp_path):
     portal = _Portal(page())
     harvest(tmp_path, portal)

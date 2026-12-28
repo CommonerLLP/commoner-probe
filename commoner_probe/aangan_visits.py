@@ -230,6 +230,10 @@ def harvest_visits(
     """
     for fy in fys:
         fy_dates(fy)
+    for code in {code for pair in projects for code in pair}:
+        # The codes come from the portal and become part of a file name.
+        if not re.fullmatch(r"[0-9]{1,12}", code):
+            raise ValueError(f"{code!r} is not a district or project code")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     session = session or make_session(rate_limit_sec=rate_limit_sec, verify=verify_tls)
