@@ -42,7 +42,13 @@ def test_only_committees_rs_skips_robots_and_only_on_the_rs_bucket():
     assert respect("https://bucketapi.rajyasabha.digital.evil.example/x.pdf") is True
     assert all(s.document_respect_robots is True
                for s in SOURCES
-               if s.id not in ("committees-rs", "shrug", "municipal-budget-gnctd"))
+               if s.id not in ("committees-rs", "shrug", "municipal-budget-gnctd", "go-register-ap"))
+
+
+def test_go_register_ap_skips_robots_on_its_own_host_only():
+    respect = BY_ID["go-register-ap"].document_respect_robots
+    assert respect("https://goir.ap.gov.in/dgo.ashx?gid=1&fileType=E") is False
+    assert respect("https://goir.ap.gov.in.evil.example/dgo.ashx") is True
 
 
 def test_only_shrug_skips_robots_and_only_on_the_shrug_bucket():

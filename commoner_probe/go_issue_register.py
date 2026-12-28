@@ -48,6 +48,18 @@ as the PDFs, and an HTML error page instead of a 404. :func:`document_kind`
 names what arrived, and :meth:`GoIssueRegister.document` raises on a body that
 is no document at all.
 
+ROBOTS.TXT: ONE NAMED EXCEPTION
+===============================
+``goir.ap.gov.in/robots.txt`` asks every client to stay off the whole site. The
+file is dated 2026-09-28. It is a request, and the server still answers this
+client. Government Orders are official public records, so this module does not
+follow that file (owner decision, 2026-12-29).
+
+The exception is for the hosts in :data:`ROBOTS_EXEMPT_HOSTS` only. The client
+keeps its real name and waits :data:`EXEMPT_HOST_DELAY_SEC` between requests. It
+does not get around a bot filter, a captcha or a login. If the host refuses a
+request, the run stops with that refusal.
+
 THE ARCHIVE.ORG MIRROR, WHICH NEEDS NO INDIAN EGRESS
 ====================================================
 The live host returns 000 from Canadian egress and serves from ap-south-1, so a
@@ -68,10 +80,10 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode, urljoin, urlparse
 
 from . import aspnet
-from .http_client import make_session
+from .http_client import DEFAULT_RATE_LIMIT_SEC, make_session
 from .invariants import assert_finds
 
 __all__ = [
@@ -94,6 +106,10 @@ __all__ = [
 ]
 
 AP_GOIR = "https://goir.ap.gov.in/"
+#: Hosts whose robots.txt this module does not follow. Matched by exact host.
+#: Add one only on an owner decision, and record it in the module docstring.
+ROBOTS_EXEMPT_HOSTS = frozenset({"goir.ap.gov.in"})
+EXEMPT_HOST_DELAY_SEC = 5.0
 FIELD_PREFIX = "ctl00$ContentPlaceHolder1$"
 DOCUMENT_ENDPOINT = "dgo.ashx"
 
@@ -344,15 +360,28 @@ def result_rows(page: str) -> list[GoRow]:
     return rows
 
 
+def _robots_exempt(url: str) -> bool:
+    return urlparse(url).hostname in ROBOTS_EXEMPT_HOSTS
+
+
+def _robots_policy(url: str) -> dict[str, bool]:
+    return {"respect_robots": False} if _robots_exempt(url) else {}
+
+
+def _session_for(base: str) -> Any:
+    return make_session(rate_limit_sec=(
+        EXEMPT_HOST_DELAY_SEC if _robots_exempt(base) else DEFAULT_RATE_LIMIT_SEC))
+
+
 def reachable(base: str, *, session: Any = None, timeout: float = 60) -> dict[str, Any]:
     """Report whether the host serves, asking with a GET.
 
     Never a HEAD. This host answers 404 to a HEAD on every path, including
     the paths that serve the register, so a HEAD reports a dead site.
     """
-    sess = session if session is not None else make_session()
+    sess = session if session is not None else _session_for(base)
     try:
-        resp = sess.get(base, timeout=timeout)
+        resp = sess.get(base, timeout=timeout, **_robots_policy(base))
     except Exception as exc:  # network shape varies by session backend
         return {"ok": False, "method": "GET", "bytes": 0, "status": None,
                 "error": f"{type(exc).__name__}: {exc}"}
@@ -378,7 +407,7 @@ class GoIssueRegister:
         self.base = _root(base)
         self.control = control
         self.control_passed = False
-        self._session = session if session is not None else make_session()
+        self._session = session if session is not None else _session_for(self.base)
         self._timeout = timeout
 
     def run_control(self, control: GoQuery | None = None) -> None:
@@ -413,7 +442,8 @@ class GoIssueRegister:
         with an HTML error page rather than a 404.
         """
         url = document_url(self.base, gid, file_type)
-        data = self._session.get(url, timeout=self._timeout).content
+        data = self._session.get(
+            url, timeout=self._timeout, **_robots_policy(url)).content
         kind = document_kind(data)
         if kind == "unknown":
             raise RuntimeError(
@@ -423,7 +453,8 @@ class GoIssueRegister:
         return data
 
     def _search(self, query: GoQuery) -> list[GoRow]:
-        got = self._session.get(self.base, timeout=self._timeout)
+        got = self._session.get(
+            self.base, timeout=self._timeout, **_robots_policy(self.base))
         _refuse_non_2xx(got, self.base, "the search page")
         page = got.text
         # A page carrying no form at all is a maintenance or challenge page. The
@@ -438,7 +469,7 @@ class GoIssueRegister:
         action = urljoin(self.base, actions[0])
         body = urlencode(search_fields(page, query)).encode()
         resp = self._session.post(
-            action or self.base, data=body, timeout=self._timeout,
+            action, data=body, timeout=self._timeout, **_robots_policy(action),
             headers={"Content-Type": "application/x-www-form-urlencoded",
                      "Referer": self.base})
         _refuse_non_2xx(resp, action, "the result grid")
