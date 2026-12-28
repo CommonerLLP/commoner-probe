@@ -207,6 +207,7 @@ class ManifestDpeCsrRecord:
     timestamp_utc: str
     probed_at: str
     sha256: str | None = None
+    error: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ManifestDpeCsrRecord":
@@ -520,6 +521,7 @@ class ManifestMinesDmftRecord:
     source_last_modified: str | None = None
     source_last_modified_raw: str | None = None
     sha256: str | None = None
+    error: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ManifestMinesDmftRecord":
@@ -1025,6 +1027,7 @@ class ManifestLegacyDspaceRecord:
     collection: str | None = None
     bitstream_paths: list = field(default_factory=list)
     downloads: list = field(default_factory=list)
+    error: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ManifestLegacyDspaceRecord":

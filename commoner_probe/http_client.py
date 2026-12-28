@@ -340,6 +340,17 @@ def is_web_page(body: bytes) -> bool:
     return start.startswith((b"<!doctype html", b"<html"))
 
 
+def is_saved_web_page(path: Path) -> bool:
+    """True when the file at *path* is a web page. False when there is no file.
+
+    A resume check uses this to fetch again what an earlier version saved.
+    """
+    if not path.is_file():
+        return False
+    with path.open("rb") as f:
+        return is_web_page(f.read(512))
+
+
 def refuse_web_page(body: bytes, url: str) -> None:
     """Raise when a web page arrived where the caller expected a file.
 

@@ -62,7 +62,11 @@
     },
     "status": {
       "type": "string",
-      "enum": ["pending", "dry_run", "downloaded", "skipped_exists"]
+      "enum": ["pending", "dry_run", "downloaded", "skipped_exists", "error"]
+    },
+    "error": {
+      "type": "string",
+      "description": "Why no file was saved. Present only when status is error."
     },
     "media_type": {
       "type": "string"

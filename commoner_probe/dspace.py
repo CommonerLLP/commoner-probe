@@ -28,7 +28,14 @@ from html import unescape
 from pathlib import Path
 from typing import Any, Iterator
 
-from .http_client import get_capped, is_web_page, make_session, refuse_web_page
+from .http_client import (
+    ChallengeDetected,
+    get_capped,
+    is_saved_web_page,
+    is_web_page,
+    make_session,
+    refuse_web_page,
+)
 
 DEFAULT_HANDLE_PREFIX = "123456789"
 
@@ -104,6 +111,11 @@ def parse_bitstream_urls(html_text: str, handle_prefix: str) -> list[str]:
     return seen
 
 
+def _may_be_page(path: Path) -> bool:
+    """True when the item itself is a web page, so a page is the right answer."""
+    return path.suffix.lower() in (".htm", ".html")
+
+
 class LegacyDSpaceProbe:
     """Acquire items from a legacy DSpace (XMLUI/JSPUI) instance via its
     browse index, item pages, and bitstream downloads — no REST API."""
@@ -177,7 +189,11 @@ class LegacyDSpaceProbe:
                 except json.JSONDecodeError:
                     continue
                 if rec.get("key"):
-                    seen[rec["key"]] = rec.get("status", "")
+                    status = rec.get("status", "")
+                    saved = [self.out_dir / d["dest"] for d in rec.get("downloads") or []]
+                    if any(is_saved_web_page(p) and not _may_be_page(p) for p in saved):
+                        status = "error"
+                    seen[rec["key"]] = status
         return seen
 
     def append_manifest(self, record: dict[str, Any]) -> None:
@@ -210,12 +226,16 @@ class LegacyDSpaceProbe:
         for path in record.get("bitstream_paths", []):
             filename = path.rsplit("/", 1)[-1]
             dest = self.pdf_dir / record["handle_id"] / filename
-            may_be_page = dest.suffix.lower() in (".htm", ".html")
+            may_be_page = _may_be_page(dest)
             body = dest.read_bytes() if dest.exists() else b""
             if not body or (is_web_page(body) and not may_be_page):
                 body = get_capped(self.session, self.base_url + path, timeout=120)
                 if not may_be_page:
-                    refuse_web_page(body, self.base_url + path)
+                    try:
+                        refuse_web_page(body, self.base_url + path)
+                    except (ChallengeDetected, ValueError) as exc:
+                        record["error"] = str(exc)
+                        continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(body)
                 if self.sleep:
@@ -225,7 +245,10 @@ class LegacyDSpaceProbe:
                 "dest": str(dest.relative_to(self.out_dir)),
                 "sha256": hashlib.sha256(body).hexdigest(),
             })
-        record["status"] = "downloaded" if record["downloads"] else "no_bitstream_found"
+        if "error" in record:
+            record["status"] = "error"  # the next run asks again
+        else:
+            record["status"] = "downloaded" if record["downloads"] else "no_bitstream_found"
 
     def probe(
         self,

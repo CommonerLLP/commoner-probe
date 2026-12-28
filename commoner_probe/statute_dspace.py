@@ -55,7 +55,13 @@ from pathlib import Path
 from typing import Iterator
 
 from .base import safe_filename_segment
-from .http_client import is_web_page, make_session, read_capped_response, refuse_web_page
+from .http_client import (
+    is_saved_web_page,
+    is_web_page,
+    make_session,
+    read_capped_response,
+    refuse_web_page,
+)
 
 BASE_URL = "https://indiacode.nic.in"
 
@@ -304,7 +310,10 @@ class IndiaCodeProbe:
                 except ValueError:
                     continue
                 if rec.get("key"):
-                    seen[rec["key"]] = rec.get("status", "")
+                    status = rec.get("status", "")
+                    if rec.get("dest") and is_saved_web_page(self.out_dir / rec["dest"]):
+                        status = "fetch_error"
+                    seen[rec["key"]] = status
         return seen
 
     def append_manifest(self, record: dict) -> None:

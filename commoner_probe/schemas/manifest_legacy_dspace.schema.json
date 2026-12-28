@@ -74,7 +74,11 @@
     },
     "status": {
       "type": "string",
-      "enum": ["dry_run", "metadata_only", "downloaded", "no_bitstream_found"]
+      "enum": ["dry_run", "metadata_only", "downloaded", "no_bitstream_found", "error"]
+    },
+    "error": {
+      "type": "string",
+      "description": "Why no file was saved. Present only when status is error."
     },
     "probed_at": {
       "type": "string"

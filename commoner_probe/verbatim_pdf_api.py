@@ -50,7 +50,7 @@ from typing import Iterator
 from urllib.parse import urlencode
 
 from .base import safe_filename_segment
-from .http_client import get_capped, is_web_page, make_session, refuse_web_page
+from .http_client import get_capped, is_saved_web_page, is_web_page, make_session, refuse_web_page
 from .parliament_qa_api import date_in_range
 from .runlog import RunLog
 
@@ -158,6 +158,8 @@ class DebateProbe:
                 status = rec.get("fetch_status") or ""
                 if status == "ok":
                     status = "downloaded" if rec.get("pdf_path") else "metadata_only"
+                if rec.get("pdf_path") and is_saved_web_page(self.out_dir / rec["pdf_path"]):
+                    status = "download_error"
                 seen[key] = status
         return seen
 

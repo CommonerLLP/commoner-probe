@@ -13,6 +13,7 @@ from pathlib import Path
 
 from commoner_probe.http_client import (
     USER_AGENT,
+    ChallengeDetected,
     is_web_page,
     refuse_web_page,
     verifying_context,
@@ -233,7 +234,12 @@ class MinesDmftProbe:
                     raise
                 time.sleep(2 ** attempt)
         if not may_be_page:
-            refuse_web_page(body, endpoint.url)
+            try:
+                refuse_web_page(body, endpoint.url)
+            except (ChallengeDetected, ValueError) as exc:
+                record["status"] = "error"
+                record["error"] = str(exc)
+                return record
 
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(body)
@@ -256,11 +262,10 @@ class MinesDmftProbe:
     def probe_sources(self, sources: list[str], *, dry_run: bool = False) -> list[dict]:
         endpoints = self.endpoints_for(sources)
         opener = self._build_opener()
-        records = [
-            self.download_endpoint(opener, endpoint, dry_run=dry_run)
-            for endpoint in endpoints
-        ]
-        if not dry_run:
-            for record in records:
+        records = []
+        for endpoint in endpoints:
+            record = self.download_endpoint(opener, endpoint, dry_run=dry_run)
+            if not dry_run:
                 self.append_manifest(record)
+            records.append(record)
         return records

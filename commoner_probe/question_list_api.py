@@ -38,7 +38,7 @@ from typing import Any, Iterator
 from urllib.parse import urlencode
 
 from .base import safe_filename_segment
-from .http_client import get_capped, is_web_page, make_session, refuse_web_page
+from .http_client import get_capped, is_saved_web_page, is_web_page, make_session, refuse_web_page
 from .parliament_qa_api import date_in_range
 from .runlog import RunLog
 from .textparse import extract_pdf_text
@@ -365,7 +365,10 @@ class QuestionsListProbe:
                 except json.JSONDecodeError:
                     continue
                 if rec.get("kind") == "question_list" and rec.get("key"):
-                    seen[str(rec["key"])] = self._resume_status(rec)
+                    status = self._resume_status(rec)
+                    if rec.get("pdf_path") and is_saved_web_page(self.out_dir / rec["pdf_path"]):
+                        status = "download_error"
+                    seen[str(rec["key"])] = status
         return seen
 
     @staticmethod

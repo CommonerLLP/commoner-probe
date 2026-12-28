@@ -263,7 +263,8 @@ Sourced from `www.dpe.gov.in/cms/wp-json` (Document Repository posts).
 | `filename` | string | yes | File name of the downloaded document | csr/dpe.py |
 | `dest` | string | yes | Local path relative to corpus | csr/dpe.py |
 | `url` | string | yes | Original source URL | csr/dpe.py |
-| `status` | string | yes | `pending`, `dry_run`, `downloaded`, `skipped_exists` | csr/dpe.py |
+| `status` | string | yes | `pending`, `dry_run`, `downloaded`, `skipped_exists`, `error` | csr/dpe.py |
+| `error` | string | cond | Why no file was saved. Present only when `status` is `error` | csr/dpe.py |
 | `sha256` | string | cond | 64-char lowercase hex | csr/dpe.py |
 | `timestamp_utc` | string | yes | ISO datetime | csr/dpe.py |
 | `probed_at` | string | yes | ISO datetime | csr/dpe.py |

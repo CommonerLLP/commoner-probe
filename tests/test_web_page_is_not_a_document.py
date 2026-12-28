@@ -197,9 +197,10 @@ def test_dspace_bitstreams(tmp_path):
     probe.session, probe.base_url, probe.sleep, probe.pdf_dir, probe.out_dir = (
         _Session(PAGE), "https://x.gov.in", 0, tmp_path, tmp_path)
     record = {"handle_id": "1", "bitstream_paths": ["/b/a.pdf"], "downloads": []}
-    with pytest.raises(ValueError, match="not the file"):
-        probe.download_bitstreams(record)
+    probe.download_bitstreams(record)
+    assert record["status"] == "error" and "not the file" in record["error"]
     assert not list(tmp_path.rglob("*.pdf"))
+    del record["error"]
     record["bitstream_paths"] = ["/b/a.html"]  # an item can hold a real web page
     probe.download_bitstreams(record)
     assert len(record["downloads"]) == 1
@@ -220,20 +221,40 @@ def test_dpe_documents(tmp_path, monkeypatch):
     monkeypatch.setattr(dpe, "is_safe_url", lambda url: True, raising=False)
     item = {"id": 7, "source_url": "https://x.gov.in/a.pdf", "guid": {"rendered": "https://x.gov.in/a.pdf"},
             "title": {"rendered": "t"}, "date": "2026-01-01T00:00:00"}
-    with pytest.raises(ValueError, match="not the file"):
-        dpe.DpeCsrProbe(tmp_path, sleep=0).download_item(item, dry_run=False)
+    record = dpe.DpeCsrProbe(tmp_path, sleep=0).download_item(item, dry_run=False)
+    assert record["status"] == "error" and "not the file" in record["error"]
+    jsonschema.validate(record, schemas.load("manifest_dpe_csr"))
     assert not list(tmp_path.rglob("*.pdf"))
 
 
 @pytest.mark.parametrize("media_type, refused", [
     ("text/csv", True), ("application/json", True), ("text/html", False)])
 def test_mines_reports_may_be_pages_but_data_files_may_not(tmp_path, media_type, refused):
-    endpoint = DmftEndpoint(source_name="odisha", publisher="p", endpoint_kind="k",
+    endpoint = DmftEndpoint(source_name="odisha-dmf", publisher="p", endpoint_kind="static_csv",
                             filename="f", url="https://x.gov.in/f", media_type=media_type)
     probe = MinesDmftProbe(tmp_path, sleep=0)
-    if refused:
-        with pytest.raises(ValueError, match="not the file"):
-            probe.download_endpoint(_Opener(PAGE), endpoint, dry_run=False)
-    else:
-        record = probe.download_endpoint(_Opener(PAGE), endpoint, dry_run=False)
-        assert json.dumps(record) and record["status"] == "downloaded"
+    record = probe.download_endpoint(_Opener(PAGE), endpoint, dry_run=False)
+    assert record["status"] == ("error" if refused else "downloaded")
+    assert ("sha256" in record) is not refused
+    jsonschema.validate(record, schemas.load("manifest_mines_dmft"))
+
+
+@pytest.mark.parametrize("probe_class, row, retry", [
+    (DebateProbe, {"fetch_status": "downloaded", "pdf_path": "a.pdf"}, "download_error"),
+    (QuestionsListProbe, {"kind": "question_list", "fetch_status": "downloaded",
+                          "pdf_path": "a.pdf"}, "download_error"),
+    (IndiaCodeProbe, {"status": "downloaded", "dest": "a.pdf"}, "fetch_error"),
+    (LegacyDSpaceProbe, {"status": "downloaded", "downloads": [{"dest": "a.pdf"}]}, "error"),
+])
+def test_a_page_an_earlier_version_saved_is_not_finished(tmp_path, probe_class, row, retry):
+    probe = probe_class.__new__(probe_class)
+    probe.out_dir, probe.manifest = tmp_path, tmp_path / "manifest.jsonl"
+    probe.manifest.write_text(json.dumps({"key": "k", **row}) + "\n")
+    terminal = getattr(probe, "_TERMINAL_STATUSES", None) or probe._ALWAYS_TERMINAL_STATUSES
+    (tmp_path / "a.pdf").write_bytes(F5)
+    assert probe.load_seen() == {"k": retry}
+    assert retry not in terminal
+    (tmp_path / "a.pdf").write_bytes(PDF)
+    assert probe.load_seen() == {"k": "downloaded"}
+    (tmp_path / "a.pdf").unlink()  # a corpus whose files moved is still finished
+    assert probe.load_seen() == {"k": "downloaded"}
