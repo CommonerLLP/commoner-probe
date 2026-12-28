@@ -333,9 +333,7 @@ def fetch(session: Any, year: int, month: int, place: Place, kind: str) -> dict 
     blocked run into a clean empty dataset. That case raises `GeoFenced`.
 
     `respect_robots=False` is deliberate and narrow. The CDN host publishes NO
-    robots.txt — the request returns S3 AccessDenied, and RobotFileParser turns
-    a 403 on robots.txt into disallow-all, so an absent file reads as a blanket
-    ban. The publisher's actual policy is at www.poshantracker.in/robots.txt and
+    robots.txt — the request returns S3 AccessDenied. The publisher's actual policy is at www.poshantracker.in/robots.txt and
     explicitly ALLOWS /statistics, the page these payloads render; it disallows
     only authenticated routes (/addBeneficiary, /beneficiaryList, /eKYC*,
     /consent), none of which is touched here. The rate limit and backoff still

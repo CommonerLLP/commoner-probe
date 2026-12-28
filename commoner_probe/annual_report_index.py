@@ -63,8 +63,8 @@ DEFAULT_SLEEP = 3.0
 #: on `/publication/annual-report` and on `/sites/default/files/`, and the file
 #: contains no `Disallow: /`. The problem was never permission: the WAF returned
 #: 403 to the *fetch of robots.txt itself* when the UA carried a URL fragment,
-#: and this repo treats an unreadable robots.txt as disallow-all (the `moca`
-#: decision), so the probe refused itself over a file that says yes.
+#: and until 0.33.0 this package read an unreadable robots.txt as a ban, so
+#: the probe refused itself over a file that says yes.
 #:
 #: Measured 2026-07-30: `commoner-probe/<ver> (research)`, `commoner-probe/<ver>`
 #: and bare `commoner-probe` all return 200; only the default UA's

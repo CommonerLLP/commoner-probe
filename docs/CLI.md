@@ -1122,8 +1122,7 @@ with `error: "body isn't a PDF"`, and nothing is written. A page that can't be
 fetched is one `error` record, and the run goes on.
 
 **Decision B: `finance.delhi.gov.in` and robots.txt.** The host's `robots.txt`
-answers 403 to every User-Agent while its pages answer 200, so a strict check
-would refuse every page. The probe skips the robots check for that one host,
+answers 403 to every User-Agent while its pages answer 200. The probe skips the robots check for that one host,
 for both pages and downloads. Every other host keeps the check. Re-verified on
 November 12, 2026.
 

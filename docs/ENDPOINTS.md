@@ -575,9 +575,9 @@ Traps, each measured:
   body**, which passes a "did we get bytes" check.
 - **The WAF 403s our default user-agent** because it carries a URL fragment.
   robots.txt itself PERMITS this crawl (`can_fetch` true for `*` and for this
-  tool; no `Disallow: /`) — the 403 is on reading robots.txt, and this repo
-  treats an unreadable robots.txt as disallow-all, so the probe refused itself
-  over a file that says yes. Fixed with a shorter honest UA
+  tool; no `Disallow: /`) — the 403 is on reading robots.txt. Until 0.33.0
+  this package read that as a ban, so the probe refused itself over a file that
+  says yes. Fixed with a shorter honest UA
   (`commoner-probe/<ver> (research)`, verified 200). The robots check stays ON,
   no `respect_robots=False`, and no browser token — that would contradict the
   standing NAI decision.

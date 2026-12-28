@@ -94,9 +94,9 @@ class AcademicJobsProbe:
 
         The `user_agent` field also reaches the robots.txt fetch, because
         `_get_robot_parser` keys its cache on `(domain, user_agent)` and sends
-        that string. A WAF that 403s `/robots.txt` for bots reads as
-        disallow-all. An institution blocked that way may need no
-        `robots_override` once its User-Agent gets a real answer.
+        that string. Since 0.33.0 an HTTP error on `/robots.txt` is not a
+        ban, so an institution whose WAF refuses only that file needs neither
+        this field nor `robots_override`.
 
         That fixes one of the two shapes and not the other. Measured
         2026-08-23 on the two institutions that prompted this field:
