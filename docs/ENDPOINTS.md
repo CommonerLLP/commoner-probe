@@ -138,7 +138,11 @@ CSR public data page.
 Source contract:
 
 - page: `GET https://mcacdm.nic.in/csr-data`
+- captcha: `GET https://mcacdm.nic.in/captcha.php?context=dynamic_csr`
 - export: `POST https://mcacdm.nic.in/cdm/export.php`
+
+The server checks the captcha and answers HTTP 400 with a JSON message when it is
+wrong. A person must type it. Verified 2026-12-29.
 
 Outputs:
 
@@ -150,7 +154,8 @@ Example:
 ```bash
 commoner-probe mca-csr \
   --out data/mca-csr \
-  --years 2022-23,2021-22
+  --years 2022-23,2021-22 \
+  --type-captcha
 ```
 
 ## Mines DMFT

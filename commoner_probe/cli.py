@@ -32,7 +32,7 @@ from .dspace import DEFAULT_HANDLE_PREFIX, LegacyDSpaceProbe
 from .evidence import build_dmft_evidence_bundle
 from .example_topics import list_example_topics, load_example_topic_text
 from .extract_debates import extract_debates
-from .http_client import make_session
+from .http_client import ChallengeDetected, make_session
 from .koha import KohaProbe
 from .ministry_pdf_index import (
     MINISTRY_DDG_PORTALS,
@@ -607,13 +607,31 @@ def dpe_csr_cmd(args: argparse.Namespace) -> None:
         print(json.dumps(record, ensure_ascii=False))
 
 
+def _type_captcha(image: bytes) -> str:
+    """Show the captcha image and return what the person types."""
+    import tempfile
+    import webbrowser
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "captcha.png"
+        path.write_bytes(image)
+        webbrowser.open(path.as_uri())
+        print(f"Captcha image: {path}\nType the characters and press Enter: ",
+              end="", file=sys.stderr, flush=True)
+        return input()
+
+
 def mca_csr_cmd(args: argparse.Namespace) -> None:
     out = Path(args.out)
     years = _split_csv(args.years) or []
     if not years:
         raise SystemExit("--years must contain at least one financial year, e.g. 2022-23")
-    probe = McaCsrProbe(out, sleep=args.sleep)
-    records = probe.probe_years(years, dry_run=args.dry_run)
+    probe = McaCsrProbe(
+        out, sleep=args.sleep, ask_captcha=_type_captcha if args.type_captcha else None)
+    try:
+        records = probe.probe_years(years, dry_run=args.dry_run)
+    except ChallengeDetected as exc:
+        raise SystemExit(str(exc)) from exc
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
 
@@ -1914,6 +1932,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated financial years, e.g. 2022-23 or FY 2022-23",
     )
     mca_csr.add_argument("--sleep", type=float, default=2.0)
+    mca_csr.add_argument(
+        "--type-captcha",
+        action="store_true",
+        help="Open each captcha image and wait for you to type it. MCA asks for one per year.",
+    )
     mca_csr.add_argument(
         "--dry-run",
         action="store_true",

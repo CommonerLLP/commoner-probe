@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import re
+import urllib.error
 import urllib.parse
 
 import pytest
 
 from commoner_probe.csr import mca
 from commoner_probe.csr.mca import McaCsrProbe, parse_csrf_token
+from commoner_probe.http_client import ChallengeDetected
 
 
 @pytest.fixture(autouse=True)
@@ -43,61 +47,142 @@ def test_dry_run_does_not_open_network_or_write_manifest(tmp_path, monkeypatch) 
     assert not (tmp_path / "manifest.jsonl").exists()
 
 
-def test_probe_years_writes_csv_and_manifest_record(tmp_path, monkeypatch) -> None:
-    body = (
-        b'"Company Name","Financial Year",PSU/Non-PSU,"CSR State",'
-        b'"CSR Development Sector","CSR Sub Development Sector",'
-        b'"Project Amount Spent (In INR Cr.)"\n'
-        b'"Example Ltd","FY 2022-23",Non-PSU,"Gujarat","Education",'
-        b'"Education",1.25\n'
-    )
-    captured = {}
+PAGE = """
+<form id="exportFormia"><input type="hidden" name="csrf_token" value="tok">
+  <img src="captcha.php?context=ia_master"></form>
+<form id="exportForm" method="POST">
+  <input type="hidden" name="csrf_token" value="tok">
+  <input type='checkbox' name='financialyear[]' value='all'>
+  <input type='checkbox' name='financialyear[]' value='FY 2021-22'>
+  <input type='checkbox' name='financialyear[]' value='FY 2022-23'>
+  <input type='checkbox' name='psu_non_psu[]' value='all'>
+  <input type='checkbox' name='psu_non_psu[]' value='PSU'>
+  <input type="hidden" name="captcha_context" value="dynamic_csr">
+  <img src="captcha.php?context=dynamic_csr" class="captcha-img">
+  <input type="text" name="captcha_input">
+</form>
+<form id="exportFormstate"><input type="checkbox" name="state[]" value="Goa"></form>
+"""
+BODY = (
+    b'"Company Name","Financial Year",PSU/Non-PSU,"CSR State",'
+    b'"CSR Development Sector","CSR Sub Development Sector",'
+    b'"Project Amount Spent (In INR Cr.)"\n'
+    b'"Example Ltd","FY 2022-23",Non-PSU,"Gujarat","Education","Education",1.25\n'
+)
 
-    class FakeResponse:
-        def __enter__(self):
-            return self
 
-        def __exit__(self, exc_type, exc, tb):
-            return False
+class _Portal:
+    """MCA's page, captcha and export. Accepts only the answer "right"."""
 
-        def read(self):
-            return body
+    def __init__(self, page=PAGE, body=BODY):
+        self.page, self.body = page, body
+        self.captchas: list[str] = []
+        self.posts: list[dict[str, list[str]]] = []
 
-    class FakeOpener:
-        def open(self, req, timeout):
-            captured["url"] = req.full_url
-            captured["data"] = urllib.parse.parse_qs(req.data.decode("utf-8"))
-            return FakeResponse()
+    def open(self, req, timeout):
+        if req.full_url.endswith("/csr-data"):
+            return io.BytesIO(self.page.encode())
+        if "captcha.php" in req.full_url:
+            self.captchas.append(req.full_url)
+            return io.BytesIO(b"PNG")
+        assert req.full_url == "https://mcacdm.nic.in/cdm/export.php"
+        posted = urllib.parse.parse_qs(req.data.decode("utf-8"))
+        self.posts.append(posted)
+        if "captcha.php" in self.page and posted.get("captcha_input") != ["right"]:
+            raise urllib.error.HTTPError(
+                req.full_url, 400, "Bad Request", {},
+                io.BytesIO(b'{"status":"error","message":"Invalid CAPTCHA code. Please try again."}'))
+        return io.BytesIO(self.body)
 
-    probe = McaCsrProbe(tmp_path, sleep=0)
-    monkeypatch.setattr(probe, "init_session", lambda: (FakeOpener(), "csrf-token"))
 
-    records = probe.probe_years(["2022-23"], dry_run=False)
+def _probe(tmp_path, monkeypatch, portal, answers=None):
+    typed = iter(answers or ())
+    probe = McaCsrProbe(
+        tmp_path, sleep=0, ask_captcha=(lambda image: next(typed)) if answers else None)
+    monkeypatch.setattr(probe, "_build_opener", lambda: portal)
+    return probe
 
-    csv_path = tmp_path / "mca_csr_company_spend_2022-23.csv"
-    assert csv_path.read_bytes() == body
-    assert captured["url"] == "https://mcacdm.nic.in/cdm/export.php"
-    assert captured["data"] == {
-        "csrf_token": ["csrf-token"],
+
+def test_a_typed_captcha_downloads_the_year(tmp_path, monkeypatch) -> None:
+    portal = _Portal()
+    records = _probe(tmp_path, monkeypatch, portal, ["right"]).probe_years(["2022-23"])
+
+    assert (tmp_path / "mca_csr_company_spend_2022-23.csv").read_bytes() == BODY
+    assert portal.captchas == ["https://mcacdm.nic.in/captcha.php?context=dynamic_csr"]
+    assert portal.posts == [{
+        "csrf_token": ["tok"],
+        "captcha_context": ["dynamic_csr"],
         "financialyear[]": ["FY 2022-23"],
-        "psunonpsu[]": ["all"],
-        "csrstate[]": ["all"],
-        "csrdevelopmentsector[]": ["all"],
-        "captcha_input": ["COMMON"],
-        "captcha_hidden": ["COMMON"],
+        "psu_non_psu[]": ["all", "PSU"],
         "export": ["true"],
-    }
+        "captcha_input": ["right"],
+    }]
+    lines = (tmp_path / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in lines] == records
+    record = records[0]
+    assert record["key"] == "MCA_CSR|FY 2022-23"
+    assert record["status"] == "downloaded"
+    assert record["sha256"] == hashlib.sha256(BODY).hexdigest()
 
-    manifest_lines = (tmp_path / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
-    assert len(manifest_lines) == 1
-    manifest_record = json.loads(manifest_lines[0])
-    assert manifest_record == records[0]
-    assert manifest_record["kind"] == "mca_csr_company_spend"
-    assert manifest_record["key"] == "MCA_CSR|FY 2022-23"
-    assert manifest_record["year"] == "2022-23"
-    assert manifest_record["financial_year"] == "FY 2022-23"
-    assert manifest_record["status"] == "downloaded"
-    assert manifest_record["sha256"] == hashlib.sha256(body).hexdigest()
+
+def test_without_a_person_no_export_is_requested(tmp_path, monkeypatch) -> None:
+    portal = _Portal()
+    with pytest.raises(ChallengeDetected, match="a person must type it"):
+        _probe(tmp_path, monkeypatch, portal).probe_years(["2022-23"])
+    assert portal.captchas == portal.posts == []
+
+
+def test_a_wrong_answer_gets_a_new_image(tmp_path, monkeypatch) -> None:
+    portal = _Portal()
+    _probe(tmp_path, monkeypatch, portal, ["wrong", " right "]).probe_years(["2022-23"])
+    assert len(portal.captchas) == 2
+
+
+def test_the_run_stops_after_three_wrong_answers(tmp_path, monkeypatch) -> None:
+    portal = _Portal()
+    with pytest.raises(ChallengeDetected, match="refused 3 captcha answers"):
+        _probe(tmp_path, monkeypatch, portal, ["a", "b", "c", "right"]).probe_years(["2022-23"])
+    assert len(portal.posts) == 3
+
+
+def test_an_empty_answer_stops_the_run(tmp_path, monkeypatch) -> None:
+    with pytest.raises(ChallengeDetected, match="no captcha answer"):
+        _probe(tmp_path, monkeypatch, _Portal(), [" "]).probe_years(["2022-23"])
+
+
+def test_a_finished_year_is_recorded_before_a_later_one_fails(tmp_path, monkeypatch) -> None:
+    probe = _probe(tmp_path, monkeypatch, _Portal(), ["right", " "])
+    with pytest.raises(ChallengeDetected):
+        probe.probe_years(["2021-22", "2022-23"])
+    lines = (tmp_path / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["year"] for line in lines] == ["2021-22"]
+
+
+def test_a_file_saved_from_a_browser_is_recorded(tmp_path, monkeypatch) -> None:
+    (tmp_path / "mca_csr_company_spend_2022-23.csv").write_bytes(BODY)
+    records = _probe(tmp_path, monkeypatch, _Portal()).probe_years(["2022-23"])
+    assert records[0]["status"] == "skipped_exists"
+    assert records[0]["sha256"] == hashlib.sha256(BODY).hexdigest()
+
+
+def test_a_changed_header_keeps_the_downloaded_file(tmp_path, monkeypatch) -> None:
+    probe = _probe(tmp_path, monkeypatch, _Portal(body=b'"Company","District"\n1,2\n'), ["right"])
+    with pytest.raises(ValueError, match='Its header is: "Company","District"'):
+        probe.probe_years(["2022-23"])
+    assert (tmp_path / "mca_csr_company_spend_2022-23.csv.rejected").exists()
+    assert not (tmp_path / "mca_csr_company_spend_2022-23.csv").exists()
+
+
+def test_a_year_that_mca_does_not_offer_names_the_years_it_does(tmp_path, monkeypatch) -> None:
+    with pytest.raises(ValueError, match="does not offer FY 2030-31. It offers: FY 2021-22, FY 2022-23"):
+        _probe(tmp_path, monkeypatch, _Portal(), ["right"]).probe_years(["2030-31"])
+
+
+def test_a_page_without_a_captcha_needs_no_person(tmp_path, monkeypatch) -> None:
+    page = re.sub(r'<img src="captcha[^>]*>', "", PAGE)
+    portal = _Portal(page=page)
+    assert _probe(tmp_path, monkeypatch, portal).probe_years(["2022-23"])[0]["status"] == "downloaded"
+    assert "captcha_input" not in portal.posts[0]
 
 
 def test_mca_csr_manifest_schema_is_bundled_and_validates_record(tmp_path) -> None:
