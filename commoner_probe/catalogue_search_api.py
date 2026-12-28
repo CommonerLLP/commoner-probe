@@ -54,7 +54,7 @@ from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import urlencode, urljoin
 
-from .http_client import USER_AGENT, make_session
+from .http_client import USER_AGENT, ChallengeDetected, make_session
 
 BASE_URL = "https://www.abhilekh-patal.in"
 SEARCH_PATH = "/Category/Search/QuerySearch"
@@ -126,7 +126,7 @@ _FIELD_MAP = {
 }
 
 
-class ChallengeBlocked(RuntimeError):
+class ChallengeBlocked(ChallengeDetected):
     """The WAF answered with a challenge instead of the catalogue."""
 
 

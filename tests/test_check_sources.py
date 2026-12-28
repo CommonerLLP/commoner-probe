@@ -246,12 +246,85 @@ def test_classify_content_decoding_error_stays_broken():
     assert kind == cs.BROKEN
 
 
-def test_classify_challenge_is_broken_not_http_error():
+def test_classify_challenge_is_blocked_not_http_error():
     # ChallengeDetected subclasses RuntimeError; its message can carry a
     # URL and must not be read as an HTTP status.
-    kind, status, reason = cs.classify_exception(ChallengeDetected("https://x: HTTP 403 page"))
-    assert (kind, status) == (cs.BROKEN, None)
+    kind, status, reason = cs.classify_exception(ChallengeDetected("https://x: HTTP 503 page"))
+    assert (kind, status) == (cs.BLOCKED, None)
     assert reason.startswith("ChallengeDetected: ")
+
+
+def test_the_abhilekh_waf_challenge_is_blocked():
+    from commoner_probe.catalogue_search_api import ChallengeBlocked
+    assert cs.classify_exception(ChallengeBlocked("AWS WAF challenge"))[0] == cs.BLOCKED
+
+
+def test_classify_robots_refusal_is_blocked():
+    exc = PermissionError("Disallowed by robots.txt: https://x.gov.in/a")
+    assert cs.classify_exception(exc) == (
+        cs.BLOCKED, None, "PermissionError: Disallowed by robots.txt: https://x.gov.in/a")
+
+
+def test_a_local_permission_error_is_not_a_refusal_by_the_source():
+    exc = PermissionError(13, "Permission denied", "/tmp/out")
+    assert cs.classify_exception(exc)[0] == cs.BROKEN
+
+
+@pytest.mark.parametrize("code", [401, 403, 451])
+def test_classify_a_refused_client_is_blocked(code):
+    for exc in (
+        requests.HTTPError("no", response=_Resp(code)),
+        urllib.error.HTTPError("https://x", code, "no", {}, None),
+        RuntimeError(f"HTTP {code} for https://x"),
+    ):
+        assert cs.classify_exception(exc) == (cs.BLOCKED, code, f"HTTP {code}")
+
+
+@pytest.mark.parametrize("cause, kind", [
+    (PermissionError("Disallowed by robots.txt: https://x.gov.in/"), "blocked"),
+    (TimeoutError("timed out"), "no_response"),
+    (KeyError("GO No"), "broken"),
+])
+def test_a_failed_positive_control_is_classified_by_its_cause(cause, kind):
+    from commoner_probe.invariants import ControlFailed
+    exc = ControlFailed("the positive control raised")
+    exc.__cause__ = cause
+    assert cs.classify_exception(exc)[0] == kind
+
+
+def test_a_failed_positive_control_without_a_cause_is_broken():
+    from commoner_probe.invariants import ControlFailed
+    assert cs.classify_exception(ControlFailed("returned nothing"))[0] == cs.BROKEN
+
+
+@pytest.mark.parametrize("head", [
+    b'<!DOCTYPE html><script>window["bobcmn"] = "10/TSPD/30";</script>',
+    b'<html><title>Just a moment...</title><script src="/cdn-cgi/challenge-platform/x">',
+])
+def test_a_bot_filter_page_instead_of_a_document_is_blocked(head):
+    obs, _ = check(_doc_source(), fetch_document=lambda url, headers: (200, "text/html", head))
+    assert obs.outcome == cs.BLOCKED
+    assert obs.reason == "document: a bot filter answered, not the source"
+
+
+def test_an_ordinary_html_page_instead_of_a_document_stays_broken():
+    obs, _ = check(_doc_source(), fetch_document=lambda url, headers: (
+        200, "text/html", b"<html><title>Page not found</title>"))
+    assert obs.outcome == cs.BROKEN
+
+
+def test_a_document_the_source_refuses_to_serve_is_blocked():
+    obs, _ = check(_doc_source(), fetch_document=lambda url, headers: (403, "text/html", b"no"))
+    assert (obs.outcome, obs.http_status) == (cs.BLOCKED, 403)
+
+
+def test_blocked_is_reported_on_the_first_run():
+    committed, _, transitions, pending = cs.resolve(
+        {"s": cs.Observation("s", cs.BLOCKED, "HTTP 403")},
+        committed={"geo_fenced": {}, "sources": {}}, state={},
+        registry_ids={"s"}, today=date(2026, 12, 28))
+    assert committed["sources"]["s"]["status"] == "blocked"
+    assert pending == [] and transitions[0].new == "blocked"
 
 
 def test_classify_json_decode_error_is_broken():
@@ -341,12 +414,12 @@ def test_total_failure_is_classified_too():
     assert obs.outcome == cs.HTTP_ERROR and obs.http_status == 500
 
 
-def test_challenge_page_is_broken():
+def test_challenge_page_is_blocked():
     def fetch():
         raise ChallengeDetected("https://x: challenge page")
 
     obs, _ = check(src(fetch))
-    assert obs.outcome == cs.BROKEN
+    assert obs.outcome == cs.BLOCKED
 
 
 def test_invalid_json_is_broken():

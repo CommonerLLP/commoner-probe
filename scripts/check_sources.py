@@ -8,7 +8,7 @@ document, and evaluates the entry's freshness rules.
 
 This module holds the data model, exception classification, date handling,
 registry ordering, the per-source check sequence, and the run loop. The
-statuses (`fresh`, `stale`, `broken`, `down`, `unreachable`, `geo-fenced`)
+statuses (`fresh`, `stale`, `broken`, `blocked`, `down`, `unreachable`, `geo-fenced`)
 are defined in the "Statuses" table of
 notes/specs/2026-10-05-source-freshness-check-design.md. `run_checks` reports
 what one run observed. `resolve` turns observations into statuses across runs
@@ -42,16 +42,22 @@ from urllib.parse import urlparse
 
 from commoner_probe import reachability
 from commoner_probe.http_client import ChallengeDetected, make_session
+from commoner_probe.invariants import ControlFailed
 from commoner_probe.url_safety import is_safe_url
 
-FRESH, STALE, BROKEN, DOWN, UNREACHABLE, GEO_FENCED = (
-    "fresh", "stale", "broken", "down", "unreachable", "geo-fenced")
+FRESH, STALE, BROKEN, BLOCKED, DOWN, UNREACHABLE, GEO_FENCED = (
+    "fresh", "stale", "broken", "blocked", "down", "unreachable", "geo-fenced")
 HTTP_ERROR, NO_RESPONSE, CONTROL_FAILED = "http_error", "no_response", "control_failed"
 
 _REASON_MAX = 200
 _DOCUMENT_HEAD_BYTES = 2048
 _NO_DOCUMENT_STATUSES = frozenset({202, 204})
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# The source answered, and its answer is that this client may not have the data.
+_REFUSED_STATUSES = frozenset({401, 403, 451})
+_ROBOTS_REFUSAL = re.compile(r"^Disallowed by robots\.txt")
+# Pages that F5 and Cloudflare send in place of the document, with a 200.
+_BOT_FILTER_PAGE = re.compile(rb"/TSPD/|/cdn-cgi/challenge-platform/")
 _HTTP_MESSAGE = re.compile(r"^HTTP (\d{3})\b")
 # A TLS error whose text says the peer closed the connection mid-handshake is a
 # dropped connection, not a rejected certificate or protocol.
@@ -86,7 +92,7 @@ class Source:
 @dataclass
 class Observation:
     source_id: str
-    outcome: str  # FRESH | STALE | BROKEN | GEO_FENCED | HTTP_ERROR | NO_RESPONSE | CONTROL_FAILED
+    outcome: str  # FRESH | STALE | BROKEN | BLOCKED | GEO_FENCED | HTTP_ERROR | NO_RESPONSE | CONTROL_FAILED
     reason: str = ""
     newest: str = ""  # ISO date of the newest usable record date, or ""
     count: int | None = None
@@ -310,8 +316,19 @@ def _rejected_for_dns(url: str) -> bool:
     return is_safe_url(url)
 
 
+def _http_kind(status: int) -> str:
+    return BLOCKED if status in _REFUSED_STATUSES else HTTP_ERROR
+
+
 def classify_exception(exc: BaseException) -> tuple[str, int | None, str]:
-    """Return (kind, http_status, reason). kind is HTTP_ERROR, NO_RESPONSE or BROKEN."""
+    """Return (kind, http_status, reason).
+
+    kind is HTTP_ERROR, NO_RESPONSE, BLOCKED or BROKEN. BLOCKED means that the
+    source refused this client, so no change to the adapter can fix it."""
+    # A positive control wraps whatever its query raised. The cause says whether
+    # the source refused, went silent, or changed.
+    if isinstance(exc, ControlFailed) and exc.__cause__ is not None:
+        return classify_exception(exc.__cause__)
     try:
         import requests
     except ImportError:  # the checker still classifies urllib and stdlib errors
@@ -319,20 +336,22 @@ def classify_exception(exc: BaseException) -> tuple[str, int | None, str]:
 
     status = getattr(getattr(exc, "response", None), "status_code", None)
     if isinstance(status, int):
-        return HTTP_ERROR, status, f"HTTP {status}"
+        return _http_kind(status), status, f"HTTP {status}"
     if isinstance(exc, urllib.error.HTTPError):
-        return HTTP_ERROR, exc.code, f"HTTP {exc.code}"
-    # A challenge page is a RuntimeError whose text can mention a status. It's a
-    # 200 response that isn't data, so it's broken, never down.
+        return _http_kind(exc.code), exc.code, f"HTTP {exc.code}"
+    # A challenge is a RuntimeError whose text can mention a status, so it's
+    # tested before the status messages below.
     if isinstance(exc, ChallengeDetected):
-        return BROKEN, None, _describe(exc)
+        return BLOCKED, None, _describe(exc)
+    if isinstance(exc, PermissionError) and _ROBOTS_REFUSAL.match(str(exc)):
+        return BLOCKED, None, _describe(exc)
     if isinstance(exc, RuntimeError):
         # The retry wrapper raises "HTTP 503 <url>" and the stdlib session's
         # raise_for_status raises "HTTP 503 for <url>".
         match = _HTTP_MESSAGE.match(str(exc))
         if match:
             code = int(match.group(1))
-            return HTTP_ERROR, code, f"HTTP {code}"
+            return _http_kind(code), code, f"HTTP {code}"
         if _RETRY_AFTER_CAP.match(str(exc)):
             return HTTP_ERROR, None, _describe(exc)
     if isinstance(exc, ValueError):
@@ -544,8 +563,9 @@ def _fetch_and_check_document(source: Source, valid: list[dict], newest: str,
     with problem "" when the document is fine.
 
     A server error or no response is HTTP_ERROR or NO_RESPONSE, so the two-run
-    rule applies to it as it does to the record fetch. Every other failure (a
-    4xx status, a robots.txt refusal, a TLS failure, a wrong body) is BROKEN."""
+    rule applies to it as it does to the record fetch. A refusal (401, 403, 451,
+    robots.txt, a bot filter) is BLOCKED. Every other failure (another 4xx
+    status, a TLS failure, a wrong body) is BROKEN."""
     assert source.document is not None
     rec = valid[0]
     if source.record_date is not None:
@@ -566,12 +586,16 @@ def _fetch_and_check_document(source: Source, valid: list[dict], newest: str,
             kind = BROKEN
         return kind, code, reason
     if status >= 400:
-        kind = HTTP_ERROR if _transient_status(status) else BROKEN
+        kind = _http_kind(status)
+        if kind == HTTP_ERROR and not _transient_status(status):
+            kind = BROKEN
         return kind, status, f"HTTP {status}"
     if status in _NO_DOCUMENT_STATUSES or status >= 300:
         # A WAF challenge answers 202 with no document. A 3xx reaching here is
         # a redirect the client didn't follow.
         return BROKEN, status, f"HTTP {status}: no document served"
+    if _BOT_FILTER_PAGE.search(head):
+        return BLOCKED, None, "a bot filter answered, not the source"
     return BROKEN, None, _document_problem(source.document_kind, content_type or "", head)
 
 
@@ -698,7 +722,7 @@ def _print_progress(line: str) -> None:
 
 # -- Run-level resolution ---------------------------------------------------
 
-_STATUS_ORDER = (BROKEN, STALE, DOWN, UNREACHABLE, GEO_FENCED, FRESH)
+_STATUS_ORDER = (BROKEN, STALE, BLOCKED, DOWN, UNREACHABLE, GEO_FENCED, FRESH)
 _NO_RESPONSE_RATIO = 0.8
 _NO_RESPONSE_MIN_SOURCES = 5
 _FAILS_BEFORE_REPORTING = 2
@@ -786,7 +810,7 @@ def resolve(observations: Mapping[str, Observation], *, committed: dict, state: 
                 status, reason = candidate, obs.reason
             else:
                 status, reason = prev_status, None  # keep the previous status
-        else:  # FRESH, STALE or BROKEN
+        else:  # FRESH, STALE, BROKEN or BLOCKED
             status, reason, fail_count = obs.outcome, obs.reason, 0
 
         entry: dict = {}
