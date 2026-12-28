@@ -59,6 +59,7 @@ from .records import (
     ManifestDchbTownReleaseRecord,
     ManifestDoePayAllowancesRecord,
     ManifestDpeCsrRecord,
+    ManifestDspaceRestRecord,
     ManifestFloorDebateRecord,
     ManifestIndiaCodeRecord,
     ManifestKohaBiblioRecord,
@@ -349,6 +350,12 @@ class Corpus:
             if d.get("kind") == "question_list_row":
                 yield QuestionListRowRecord.from_dict(d)
 
+    def manifest_dspace_rest(self) -> Iterator[ManifestDspaceRestRecord]:
+        """Stream DSpace 7+ item records from manifest.jsonl."""
+        for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
+            if d.get("kind") == "dspace_rest_item":
+                yield ManifestDspaceRestRecord.from_dict(d)
+
     def manifest_legacy_dspace(self) -> Iterator[ManifestLegacyDspaceRecord]:
         """Stream legacy-DSpace item records from manifest.jsonl."""
         for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
@@ -558,6 +565,7 @@ class Corpus:
         "manifest_prs_publications": "manifest_prs_publications",
         "manifest_nai_catalogue": "manifest_nai_catalogue",
         "manifest_wayback_captures": "manifest_wayback_captures",
+        "manifest_dspace_rest": "manifest_dspace_rest",
         "manifest_legacy_dspace": "manifest_legacy_dspace",
         "manifest_koha_items": "manifest_koha_items",
         "manifest_koha_biblios": "manifest_koha_biblios",

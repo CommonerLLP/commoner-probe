@@ -94,6 +94,7 @@ class CliCommandSyncTests(unittest.TestCase):
                 "myneta",
                 "prs",
                 "questions-list",
+                "dspace",
                 "legacy-dspace",
                 "koha",
                 "budget",

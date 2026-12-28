@@ -29,6 +29,7 @@ from .datamart_file_api import list_path as datamart_list_path
 from .dmft.mines import MinesDmftProbe
 from .drupal_publication_index import PRS_CRAWL_DELAY_SEC, PrsProbe
 from .dspace import DEFAULT_HANDLE_PREFIX, LegacyDSpaceProbe
+from .dspace_rest import DSpaceRestProbe, IncompleteListing
 from .evidence import build_dmft_evidence_bundle
 from .example_topics import list_example_topics, load_example_topic_text
 from .extract_debates import extract_debates
@@ -1108,6 +1109,21 @@ def attendance_cmd(args: argparse.Namespace) -> None:
     records = probe.probe(max_records=args.max_records, dry_run=args.dry_run)
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
+
+
+def dspace_cmd(args: argparse.Namespace) -> None:
+    failed = 0
+    try:
+        probe = DSpaceRestProbe(Path(args.out), args.base_url, args.portal_name, sleep=args.sleep)
+        for record in probe.probe(args.query or "", scope=args.scope, download=args.download,
+                                  dry_run=args.dry_run, max_records=args.max_records,
+                                  page_size=args.page_size):
+            print(json.dumps(record, ensure_ascii=False), flush=True)
+            failed += record["status"] == "error"
+    except (ValueError, IncompleteListing) as exc:
+        raise SystemExit(str(exc)) from exc
+    if failed:
+        raise SystemExit(f"{failed} items have a file that did not arrive. Run the command again")
 
 
 def legacy_dspace_cmd(args: argparse.Namespace) -> None:
@@ -2474,6 +2490,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="Discover source CSV URLs without fetching CSV rows or writing manifest.jsonl.",
     )
     prs.set_defaults(func=prs_cmd)
+
+    dspace = sub.add_parser(
+        "dspace",
+        help="Record items, and files if asked, from a DSpace 7 or later repository's REST API.",
+        epilog=(
+            "example: dspace --out data/elibrary --base-url https://elibrary.sansad.in "
+            "--portal-name elibrary --query 'dc.date.issued:2000-08-11 AND "
+            "dc.identifier.questionnumber:3127' --download"
+        ),
+    )
+    dspace.add_argument("--out", required=True, help="Output directory")
+    dspace.add_argument("--base-url", required=True, help="Repository root, e.g. https://elibrary.sansad.in")
+    dspace.add_argument("--portal-name", required=True, help="Short slug for this repository, e.g. elibrary")
+    dspace.add_argument("--query", help="Solr query, e.g. 'dc.date.issued:2000-08-11'")
+    dspace.add_argument("--scope", help="UUID or handle of one community or collection")
+    dspace.add_argument("--max-records", type=int, help="Stop after N new records")
+    dspace.add_argument("--page-size", type=int, default=100, help="Items per listing page (default: 100)")
+    dspace.add_argument("--sleep", type=float, default=1.0, help="Seconds between requests")
+    dspace.add_argument("--download", action="store_true", help="Save the files too")
+    dspace.add_argument("--dry-run", action="store_true", help="Print the records without writing anything")
+    dspace.set_defaults(func=dspace_cmd)
 
     legacy_dspace = sub.add_parser(
         "legacy-dspace",

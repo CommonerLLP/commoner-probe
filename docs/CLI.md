@@ -957,6 +957,42 @@ commoner-probe indiacode --out data/indiacode --all-states --max-acts 5
 | `--rpp` | `100` | Results per listing page |
 | `--dry-run` | off | Emit one planning record per state without fetching |
 
+### `commoner-probe dspace` — DSpace 7 and later repositories
+
+```bash
+commoner-probe dspace \
+  --out data/elibrary \
+  --base-url https://elibrary.sansad.in \
+  --portal-name elibrary \
+  --query 'dc.date.issued:2000-08-11 AND dc.identifier.questionnumber:3127' \
+  --download
+```
+
+Reads the REST API that every DSpace 7 or later repository has. Each item becomes
+one record, with all its metadata and a list of its files. Checked against
+Parliament's eLibrary, which holds Lok Sabha questions and debates and the
+councils before 1952.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output directory |
+| `--base-url` | required | Repository root, without `/server/api` |
+| `--portal-name` | required | Short slug for this repository |
+| `--query` | one of these two is required | Solr query over the metadata fields |
+| `--scope` | | UUID or handle of one community or collection |
+| `--max-records` | no limit | Stop after N new records |
+| `--page-size` | `100` | Items per listing page |
+| `--sleep` | `1.0` | Seconds between requests |
+| `--download` | off | Save the files too |
+| `--dry-run` | off | Print the records without writing anything |
+
+Query by field. A plain title search can miss an exact title. Write a query that
+starts with a hyphen as `--query=-field:value`. The command stops
+with an error when the server listed fewer items than it counted, so a short list
+never reads as a complete one. It exits 1 when a file did not arrive.
+
+For older installs without this API, use `legacy-dspace`.
+
 ### `commoner-probe legacy-dspace` — legacy DSpace (XMLUI/JSPUI) portals
 
 ```bash

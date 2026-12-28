@@ -1037,6 +1037,32 @@ class ManifestLegacyDspaceRecord:
         return _from_dict(cls, d)
 
 
+@dataclass
+class ManifestDspaceRestRecord:
+    """One item of a DSpace 7 or later repository, from manifest.jsonl."""
+
+    key: str
+    kind: str
+    record_type: str
+    source: str
+    portal_name: str
+    handle: str
+    uuid: str
+    status: str
+    probed_at: str
+    title: str | None = None
+    issue_date: str | None = None
+    type: str | None = None
+    metadata: dict = field(default_factory=dict)
+    files: list = field(default_factory=list)
+    downloads: list = field(default_factory=list)
+    error: str | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ManifestDspaceRestRecord":
+        return _from_dict(cls, d)
+
+
 # ---------------------------------------------------------------------------
 # manifest.jsonl records (Koha public REST API)
 # ---------------------------------------------------------------------------
@@ -1619,6 +1645,7 @@ __all__ = [
     "ManifestAttendanceRecord",
     "ManifestMynetaRecord",
     "ManifestPrsMpTrackRecord",
+    "ManifestDspaceRestRecord",
     "ManifestLegacyDspaceRecord",
     "ManifestKohaItemRecord",
     "ManifestKohaBiblioRecord",
