@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
+from commoner_probe.http_client import is_web_page, refuse_web_page
 from commoner_probe.ministry_pdf_index import SCHEME_FREE_USER_AGENT
 
 # The www host is canonical. The bare dpe.gov.in/cms/wp-json answers 302 to it.
@@ -202,7 +203,7 @@ class DpeCsrProbe:
 
         record = self._record(item, dest)
 
-        if dest.exists():
+        if dest.exists() and not is_web_page(dest.read_bytes()):
             record["status"] = "skipped_exists"
             record["sha256"] = hashlib.sha256(dest.read_bytes()).hexdigest()
             return record
@@ -214,6 +215,7 @@ class DpeCsrProbe:
         req = urllib.request.Request(source_url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=60) as resp:
             body = resp.read()
+        refuse_web_page(body, source_url)
 
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(body)

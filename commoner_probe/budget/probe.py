@@ -34,7 +34,12 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
-from commoner_probe.http_client import TOOL_VERSION
+from commoner_probe.http_client import (
+    TOOL_VERSION,
+    ChallengeDetected,
+    is_web_page,
+    refuse_web_page,
+)
 
 # indiabudget.gov.in's WAF returns 403 for any User-Agent containing a URL
 # scheme (e.g. the standard probe USER_AGENT's "+https://..."). A short,
@@ -310,7 +315,8 @@ class BudgetProbe:
         if dry_run:
             return record
 
-        if dest.exists() and dest.stat().st_size > 0:
+        if (dest.exists() and dest.stat().st_size > 0
+                and not is_web_page(dest.read_bytes())):
             record["status"] = "skipped_exists"
             record["sha256"] = hashlib.sha256(dest.read_bytes()).hexdigest()
             return record
@@ -328,6 +334,12 @@ class BudgetProbe:
             record["http_status"] = exc.code
             return record
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            record["status"] = "error"
+            record["error"] = str(exc)
+            return record
+        try:
+            refuse_web_page(body, endpoint.url)
+        except (ChallengeDetected, ValueError) as exc:
             record["status"] = "error"
             record["error"] = str(exc)
             return record
