@@ -37,7 +37,8 @@ removed.
   `dmf.odisha.gov.in`, `api.amu.ac.in`, `wcd.gov.in` and `tribal.nic.in` failed
   with `CERTIFICATE_VERIFY_FAILED`. The package ships the four missing
   intermediates in `commoner_probe/certs/`. They only complete a chain. A site
-  must still chain to a trusted root, from your own bundle if you set one.
+  must still chain to a trusted root. `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE`
+  still decide which roots those are.
 - **The `robots.txt` check reaches those sites too.** It failed on the same
   certificates and then allowed every path.
 - **Digits that `int()` cannot read no longer raise.** `str.isdigit()` accepts

@@ -688,26 +688,36 @@ if requests is not None:
             proxy_kwargs["ssl_context"] = self._ssl_context
             return super().proxy_manager_for(proxy, **proxy_kwargs)
 
-    class _DefaultTlsAdapter(_TlsContextAdapter):
+    class _DefaultTlsAdapter(HTTPAdapter):
         """Adds the intermediates to every verified connection.
 
         They work with any set of roots, including one that REQUESTS_CA_BUNDLE
-        names, because they never become roots themselves. A call that turns
-        verification off keeps the behaviour of requests: urllib3 can't switch a
-        context that checks hostnames to CERT_NONE.
+        names, because they never become roots themselves.
+
+        urllib3 loads the roots INTO the context it is given. So each value of
+        ``verify`` gets its own context, or a root trusted for one call would
+        stay trusted for the next. ``verify=False`` keeps the behaviour of
+        requests, because urllib3 can't switch a context that checks hostnames
+        to CERT_NONE.
         """
 
         def __init__(self) -> None:
-            super().__init__(_add_intermediates(create_urllib3_context()))
-            self._plain = HTTPAdapter()
+            super().__init__()
+            self._by_roots: dict[bool | str, _TlsContextAdapter] = {}
 
         def send(self, request, stream=False, timeout=None, verify=True, cert=None, proxies=None):
-            send = self._plain.send if verify is False else super().send
-            return send(request, stream=stream, timeout=timeout, verify=verify, cert=cert,
-                        proxies=proxies)
+            adapter = super()
+            if verify is not False:
+                if verify not in self._by_roots:
+                    self._by_roots.setdefault(
+                        verify, _TlsContextAdapter(_add_intermediates(create_urllib3_context())))
+                adapter = self._by_roots[verify]
+            return adapter.send(request, stream=stream, timeout=timeout, verify=verify,
+                                cert=cert, proxies=proxies)
 
         def close(self) -> None:
-            self._plain.close()
+            for adapter in self._by_roots.values():
+                adapter.close()
             super().close()
 
     class RetrySession:

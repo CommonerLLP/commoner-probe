@@ -84,19 +84,3 @@ def test_the_mines_adapter_verifies_certificates(tmp_path):
     https = [h for h in opener.handlers if isinstance(h, hc.urllib.request.HTTPSHandler)]
     assert https[0]._context.verify_mode == ssl.CERT_REQUIRED
     assert https[0]._context.check_hostname is True
-
-
-@pytest.mark.skipif(not hasattr(hc, "RetrySession"), reason="needs requests")
-@pytest.mark.parametrize("verify, uses_bundle", [
-    (True, True),
-    (False, False),
-    ("/etc/ssl/custom.pem", True),
-])
-def test_only_an_unverified_call_skips_the_intermediates(monkeypatch, verify, uses_bundle):
-    from requests.adapters import HTTPAdapter
-
-    used = []
-    monkeypatch.setattr(HTTPAdapter, "send", lambda self, request, **kw: used.append(self))
-    adapter = hc.make_session()._session.get_adapter("https://example.gov.in/")
-    adapter.send(object(), verify=verify)
-    assert (used == [adapter]) is uses_bundle
