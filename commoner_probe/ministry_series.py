@@ -65,6 +65,10 @@ MINISTRIES = {"wcd": Ministry(
                              "Ministry%20of%20Women%20and%20Child%20Development")),
 )}
 
+#: The widest table a browser lays out, and the most pages of one document list.
+MAX_COLUMNS = 1000
+MAX_LIST_PAGES = 50
+
 _DATE = r"\d{1,2}\.\d{1,2}\.\d{2,4}"
 _FISCAL = r"(?:19|20)\d{2}\s*-\s*(?:(?:19|20)\d{2}|\d{2})\b"
 _PERIOD_RE = re.compile(
@@ -115,7 +119,8 @@ class _Page(HTMLParser):
             self._rows.append([])
         elif self._rows is not None and tag in ("td", "th"):
             self._close_cell()
-            spans = {k: int(v) for k, v in attrs if k in ("colspan", "rowspan") and (v or "").isdigit()}
+            spans = {k: min(int(v[:6]), MAX_COLUMNS) for k, v in attrs
+                     if k in ("colspan", "rowspan") and v and v.isdecimal()}
             self._cell, self._buffer = (spans.get("colspan", 1), spans.get("rowspan", 1)), ""
         elif self._rows is None and tag in self._HEADINGS | {"strong", "b"}:
             self._tag, self._buffer = tag, ""
@@ -167,7 +172,7 @@ def _grid(rows: list[list[tuple[str, int, int]]]) -> list[list[str]]:
             while x in grid[y]:
                 x += 1
             for dy in range(min(rowspan, len(rows) - y)):
-                for dx in range(colspan):
+                for dx in range(min(colspan, MAX_COLUMNS - x)):
                     grid[y + dy][x + dx] = text
             x += colspan
     width = max((max(r, default=-1) + 1 for r in grid), default=0)
@@ -262,10 +267,16 @@ def parse_document_boxes(page: str, page_url: str) -> list[dict[str, Any]]:
 
 def more_document_pages(page: str, page_url: str) -> list[str]:
     """The later pages and the archive of one document list."""
-    path = re.escape(urlparse(page_url).path.removesuffix("-archives"))
-    found = re.findall(rf'href="([^"]*{path}(?:-archives)?(?:\?page=\d+)?)"', page)
-    # The site writes some of its own links with http.
-    return list(dict.fromkeys(urljoin(page_url, unescape(h)).replace("http://", "https://", 1) for h in found))
+    here = urlparse(page_url)
+    path = here.path.removesuffix("-archives")
+    found = []
+    for href in re.findall(r'href="([^"]+)"', page):
+        link = urlparse(urljoin(page_url, unescape(href)))
+        if (link.netloc == here.netloc and link.path in (path, f"{path}-archives")
+                and re.fullmatch(r"(?:page=\d+)?", link.query)):
+            # The site writes some of its own links with http.
+            found.append(link._replace(scheme=here.scheme, fragment="").geturl())
+    return list(dict.fromkeys(found))
 
 
 class MinistrySeriesProbe:
@@ -338,7 +349,12 @@ class MinistrySeriesProbe:
             crossed = tile and re.search(r'href="/[\w-]+-dashboard"', tile[0][len(link) + 7:])
             url = urljoin(self.ministry.hub, link)
             page, access = self._get(url)
-            title, found = read_dashboard(page) if access["access"] == "open" else ("", [])
+            title, found = "", []
+            if access["access"] == "open":
+                try:
+                    title, found = read_dashboard(page)
+                except (ValueError, IndexError, AssertionError) as exc:  # a page too broken to read
+                    access["error"] = f"{type(exc).__name__}: {exc}"[:300]
             updated = tile[1] if tile and not crossed else None
             linked = link in shown
             for series in found:
@@ -355,6 +371,12 @@ class MinistrySeriesProbe:
                 url = queue.pop(0)
                 if url in done:
                     continue
+                if len(done) >= MAX_LIST_PAGES:
+                    yield self._row("Documents", start, {
+                        "access": "error", "http_status": None,
+                        "error": f"stopped after {MAX_LIST_PAGES} pages, so this list is not complete"},
+                        found_in="document_list")
+                    break
                 done.add(url)
                 page, access = self._get(url)
                 if access["access"] != "open":
@@ -390,18 +412,23 @@ class MinistrySeriesProbe:
         return found
 
     def _save(self, row: dict[str, Any]) -> None:
-        dest = self.out_dir / "documents" / safe_filename_segment(urlparse(row["url"]).path.rsplit("/", 1)[-1])
+        """Fetch the document again on every run, so its hash belongs to this check.
+
+        The name starts with the hash. Two documents with one name stay apart, and so
+        does a document that the ministry replaced.
+        """
+        name = safe_filename_segment(urlparse(row["url"]).path.rsplit("/", 1)[-1])[-120:]
         try:
-            if not dest.is_file():
-                body = get_capped(self.session, row["url"], timeout=180)
-                refuse_web_page(body, row["url"])
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(body)
+            body = get_capped(self.session, row["url"], timeout=180)
+            refuse_web_page(body, row["url"])
+            sha256 = hashlib.sha256(body).hexdigest()
+            dest = self.out_dir / "documents" / f"{sha256[:12]}_{name}"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(body)
         except Exception as exc:  # noqa: BLE001 - one file must not stop the inventory
             row.update(access="error", error=f"{type(exc).__name__}: {exc}"[:300])
             return
-        row.update(path=dest.relative_to(self.out_dir).as_posix(),
-                   sha256=hashlib.sha256(dest.read_bytes()).hexdigest())
+        row.update(path=dest.relative_to(self.out_dir).as_posix(), sha256=sha256)
 
     def probe(self, *, wayback: bool = False, download: bool = False,
               dry_run: bool = False) -> Iterator[dict[str, Any]]:

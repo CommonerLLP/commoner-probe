@@ -189,3 +189,35 @@ def test_latest_capture_can_skip_redirects():
     assert archive.params["filter"] == "statuscode:200"
     latest_capture("https://x/", session=archive)
     assert "filter" not in archive.params
+
+
+def test_a_hostile_table_stays_small():
+    wide = '<h1>T</h1><table><tr><td colspan="999999999">A</td><td colspan="\u00b2">B</td></tr>'
+    _, series = read_dashboard(wide + rows(["x", "5", "6"]) + "</table>")
+    assert len(ministry_series._grid([[("A", 1000, 1), ("B", 1000, 1)]])[0]) == ministry_series.MAX_COLUMNS
+    assert isinstance(series, list)
+
+
+def test_only_the_same_list_on_the_same_host_is_followed():
+    page = "".join(f'<a href="{h}">' for h in (
+        "https://evil.example/documents/report?page=2", "/documents/report-induction-material",
+        "/x/documents/report", "http://wcd.gov.in/documents/report?page=2#top", "/documents/report-archives",
+        "/documents/report?page=2&next=x"))
+    assert ministry_series.more_document_pages(page, f"{BASE}/documents/report") == [
+        f"{BASE}/documents/report?page=2", f"{BASE}/documents/report-archives"]
+
+
+def test_an_endless_list_stops_and_says_so(run, monkeypatch):
+    monkeypatch.setattr(ministry_series, "MAX_LIST_PAGES", 1)
+    records, _ = run("--dry-run")
+    stopped = [r["url"] for r in records if "not complete" in (r["error"] or "")]
+    assert f"{BASE}/documents/report" in stopped and f"{BASE}/documents/budget" in stopped
+
+
+def test_two_documents_with_one_name_keep_their_own_hash(run):
+    twin = box("Other report", "01-01-2020", "e").replace("/documents/uploaded/", "/images/uploaded/")
+    site = Site()
+    site.pages["/documents/budget"] += twin
+    records, _ = run("--download", site=site)
+    pair = [r for r in records if r["url"].endswith("/uploaded/e.pdf")]
+    assert len({r["path"] for r in pair}) == len({r["sha256"] for r in pair}) == 2
