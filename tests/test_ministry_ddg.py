@@ -19,6 +19,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from commoner_probe.ministry_pdf_index import (
     MINISTRY_DDG_PORTALS,
     MinistryDDGPortal,
@@ -134,6 +136,7 @@ def test_registry_holds_only_live_verified_ministries():
     """
     assert {p.ministry_code for p in MINISTRY_DDG_PORTALS} == {
         "dea", "mha", "doe", "dolr", "moefcc", "mopng", "dst", "mopsw",
+        "culture", "steel",
     }
 
 
@@ -145,8 +148,8 @@ def test_registry_codes_are_unique():
 def test_every_registry_template_has_a_parser():
     from commoner_probe.ministry_pdf_index import _PARSERS
 
-    # "wp_json" has no HTML parser: discover() reads a JSON API instead.
-    assert {p.template for p in MINISTRY_DDG_PORTALS} - {"wp_json"} <= set(_PARSERS)
+    # These two have no listing page, so discover() has a method for each.
+    assert {p.template for p in MINISTRY_DDG_PORTALS} - {"wp_json", "drupal_search"} <= set(_PARSERS)
 
 
 def test_get_portal_unknown_code_raises():
@@ -834,3 +837,85 @@ def test_card_template_portal_key_and_filename_still_use_the_url_basename(tmp_pa
     record = probe._record(doc, status="dry_run")
     assert record["key"] == "MINISTRY_DDG|dea|2026-27|final-ddg-2026-27-mof-1"
     assert record["filename"] == "dea_2026-27_Final_DDG__2026-27__MoF-1.pdf"
+
+
+def test_document_table_reads_any_subject_and_reports_a_missing_title():
+    """aishe.gov.in: every link says "View", and the file name carries the upload date."""
+    from commoner_probe.ministry_pdf_index import parse_document_table
+
+    html = """<tr><th>Title</th><th>View</th></tr>
+    <tr><td>1</td><td>AISHE Final Report 2023-24</td>
+      <td>Accessible Version : <a href="https://cdn.example/2026/07/202607.pdf">View</a> (4 MB)</td></tr>
+    <tr><td>2</td><td><a href="/b.pdf">Pilot Report of 2011</a></td></tr>
+    <tr><td>3</td><td><a href="/c.pdf">View (24.1MB)</a></td></tr>
+    <tr><td>4</td><td>Again</td><td><a href="/b.pdf">View</a></td></tr>
+    <tr><td>5</td><td>No file here</td></tr>"""
+    rows = parse_document_table(html, "https://x.example/list/")
+    assert [(r["title"], r["url"]) for r in rows] == [
+        ("AISHE Final Report 2023-24", "https://cdn.example/2026/07/202607.pdf"),
+        ("Pilot Report of 2011", "https://x.example/b.pdf"),
+        (None, "https://x.example/c.pdf")]
+    assert [bool(r["error"]) for r in rows] == [False, False, True]
+
+
+def test_drupal_search_reads_each_result_page_once(tmp_path):
+    from commoner_probe.ministry_pdf_index import MinistryDDGProbe, get_portal
+
+    def results(*rows):
+        return "".join(f'<h3 class="t"><a href="{u}">{t}</a></h3>' for u, t in rows)
+    pages = {
+        "&page=0": results(("/ddg-1", "Detailed Demand for Grants 2013-2014"), ("/budget", "Budget")),
+        "&page=1": results(("/ddg-2", "Detailed Demand for Grants 2024-25"),
+                           ("/framework", "Output Outcome Monitoring Framework 2024-25")),
+        "&page=2": results(("/ddg-2", "Detailed Demand for Grants 2024-25")),
+        "/ddg-1": '<p>/files/budget_document/DDG%202013-14_1.pdf</p>',
+        "/ddg-2": '<a data-x="/files/budget_document/DDG_2024-25.PDF">',
+    }
+
+    class Session:
+        calls = []
+
+        def get(self, url, **kwargs):
+            self.calls.append(url)
+            body = next(v for k, v in pages.items() if url.endswith(k))
+            return type("R", (), {"text": body, "raise_for_status": lambda self: None})()
+
+    probe = MinistryDDGProbe(tmp_path, portal=get_portal("culture"), sleep=0)
+    probe.session = Session()
+    assert [(d["year"], d["url"]) for d in probe.discover()] == [
+        ("2013-14", "https://culture.gov.in/files/budget_document/DDG%202013-14_1.pdf"),
+        ("2024-25", "https://culture.gov.in/files/budget_document/DDG_2024-25.PDF")]
+    assert len(Session.calls) == 5
+    pages["/ddg-2"] = "<p>no file</p>"
+    with pytest.raises(ValueError, match="names no PDF"):
+        probe.discover()
+
+
+def test_one_broken_download_keeps_the_rest_and_twins_get_their_own_key(tmp_path):
+    """culture.gov.in, 2026-12-29: file 10 of 19 broke off, and nine saved files had no record."""
+    from commoner_probe.ministry_pdf_index import MinistryDDGProbe, get_portal
+
+    probe = MinistryDDGProbe(tmp_path, portal=get_portal("culture"), sleep=0)
+    base = "https://culture.gov.in/files/budget_document/"
+    probe.discover = lambda: [
+        {"title": "Detailed Demand for Grants", "year": year, "url": base + name}
+        for year, name in (("2014-15", "DDG-2014-15.pdf"), ("2017-18", "broken.pdf"),
+                           ("2014-15", "DDG_2014_15.pdf"))]
+
+    class Session:
+        def get(self, url, **kwargs):
+            if "broken" in url:
+                raise ConnectionError("Connection broken: 830744 more expected")
+            return type("R", (), {
+                "status_code": 200, "headers": {}, "raise_for_status": lambda self: None,
+                "iter_content": lambda self, chunk_size=1: iter([b"%PDF-1.4" + url.encode() * 40]),
+                "close": lambda self: None})()
+
+    probe.session = Session()
+    records = probe.probe()
+    assert [r["status"] for r in records] == ["downloaded", "error", "downloaded"]
+    assert "830744" in records[1]["error"]
+    assert len({r["key"] for r in records}) == 3 and records[2]["key"].endswith("ddg-2014-15-2")
+    assert len({r["dest"] for r in records}) == 3
+    saved = [json.loads(line) for line in (tmp_path / "manifest.jsonl").read_text().splitlines()]
+    assert [r["key"] for r in saved] == [r["key"] for r in records]

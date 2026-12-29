@@ -69,7 +69,7 @@ from typing import Any
 from urllib.parse import unquote, urljoin, urlparse
 
 from .base import note_text_layer, safe_filename_segment
-from .http_client import TOOL_VERSION, make_session, read_capped_response
+from .http_client import TOOL_VERSION, get_capped_response, make_session
 from .wayback import attach_snapshot
 
 # dea.gov.in returned a plain HTTP listing page (no WAF interstitial
@@ -100,8 +100,9 @@ class MinistryDDGPortal:
 
     ``template`` selects the parser: ``"card"`` (dea.gov.in-style Bootstrap
     card grid), ``"table"`` (classic Drupal Views table, mha/doe.gov.in-style),
-    ``"list"`` (flat anchor list) or ``"wp_json"`` (a WordPress JSON API; see
-    ``wp_json_post_name``).
+    ``"list"`` (flat anchor list), ``"wp_json"`` (a WordPress JSON API; see
+    ``wp_json_post_name``) or ``"drupal_search"`` (no listing page: ``listing_url`` is
+    the site's own search, and each result is a page that holds one PDF).
     ``user_agent`` overrides the default commoner-probe UA for portals whose
     WAF blocks it (see ``SCHEME_FREE_USER_AGENT``).
     ``demand_grant_titles_only`` drops listed documents whose title doesn't
@@ -185,18 +186,28 @@ MINISTRY_DDG_PORTALS: tuple[MinistryDDGPortal, ...] = (
         listing_url="https://shipmin.gov.in/en/division/budgets",
         template="table",
     ),
+    MinistryDDGPortal(
+        ministry_code="culture",
+        ministry_name="Ministry of Culture",
+        # 13 years, 2013-14 to 2025-26, on 2026-12-29. Some years have two pages, and
+        # both are kept. Four of those pairs are one file under two names, so
+        # compare `sha256` before you add years up.
+        listing_url="https://culture.gov.in/search/node?keys=detailed%20demand%20for%20grants",
+        template="drupal_search",
+    ),
+    MinistryDDGPortal(
+        ministry_code="steel",
+        ministry_name="Ministry of Steel",
+        listing_url="https://steel.gov.in/detailed-demands-for-grants",
+        template="table",
+    ),
 )
 
 # Verified live 2026-07-09 but deliberately NOT in the registry above —
 # each needs an explicit human decision, not an agent's unilateral call:
 #
-# * Ministry of Steel (steel.gov.in/detailed-demands-for-grants, 4 docs,
-#   "table" template) and Ministry of Tribal Affairs (tribal.nic.in/Finance.aspx,
-#   8 docs, "list" template) both serve broken TLS — steel.gov.in a
-#   self-signed cert, tribal.nic.in an incomplete chain. `curl` tolerates
-#   both (different trust store); Python's `requests`/certifi correctly
-#   rejects them. Disabling certificate verification is a security-relevant
-#   change, not a default an adapter should make silently.
+# * Ministry of Tribal Affairs (tribal.nic.in/Finance.aspx) now answers with an
+#   empty page that a script fills in (checked 2026-12-29).
 # * Department of Atomic Energy (dae.gov.in/detailed-demand-for-grants/,
 #   9 docs 2012-13..2021-22, "list" template) parses its listing perfectly,
 #   but the PDFs themselves live on a SEPARATE host, data.dae.gov.in, which
@@ -208,9 +219,7 @@ MINISTRY_DDG_PORTALS: tuple[MinistryDDGPortal, ...] = (
 #   acquisition adapter. Verify the whole path, not the half that is easy to run.
 # * Ministry of Civil Aviation (civilaviation.gov.in/Publication/demand-grants,
 #   5 docs 2022-23→2026-27, "table" template, titles read cleanly) serves
-#   HTTP 403 for /robots.txt itself. Until 0.33.0 the client read that as a ban
-#   and refused every fetch. It no longer does, so this ministry can be tried
-#   again.
+#   HTTP 403 for the listing page itself too (checked 2026-12-29).
 # * Ministry of Women and Child Development (wcd.gov.in/documents/budget +
 #   /documents/budget-archives, 13 docs, "card"-shaped but not the same
 #   markup as dea.gov.in's card template) is technically scrapeable but its
@@ -243,6 +252,7 @@ _HREF_RE = re.compile(r'href="([^"]+\.pdf)"', re.IGNORECASE)
 _ANCHOR_RE = re.compile(r'<a\b[^>]*href="([^"]+\.pdf)"[^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
 _YEAR_RE = re.compile(r"(20\d{2})\s*[-_– ]?\s*(?:20)?(\d{2})")
 _TAG_RE = re.compile(r"<[^>]+>")
+_GENERIC_LINK_RE = re.compile(r"\W*(?:view|download|click here|pdf|open|देखें|डाउनलोड)\b", re.IGNORECASE)
 # Some sites drop the "Demand"/"Grant" wording for older editions and give
 # the anchor text just "<year> (<size>)" (dst.gov.in, verified 2026-07-09).
 # The filename itself still says DDG in every case observed, so it's a safe
@@ -332,6 +342,36 @@ def parse_ddg_listing_table(html: str, listing_url: str) -> list[dict[str, Any]]
     return documents
 
 
+def parse_document_table(html: str, listing_url: str) -> list[dict[str, Any]]:
+    """Every PDF in the document tables of a page, whatever the subject.
+
+    NIC's S3WaaS sites list documents as one ``<tr>`` each. The link often says
+    only "View", so the title is the first cell without a link that holds a letter.
+    Each row gives ``{"title", "url", "error"}``. ``title`` is None and ``error``
+    says so when no cell holds one. The stored file name carries the upload date and
+    not the year of the document, so no year is read from it.
+    """
+    documents: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    for row in _TR_RE.findall(html):
+        cells = _TD_RE.findall(row)
+        titles = [text for cell in cells if not _HREF_RE.search(cell)
+                  and re.search(r"[^\W\d_]", text := _clean(cell))]
+        links = list(_ANCHOR_RE.finditer(row))
+        for link in links:
+            url = urljoin(listing_url, unescape(link.group(1)))
+            if url in seen_urls:
+                continue
+            seen_urls.add(url)
+            title = titles[0] if titles else None
+            text = _clean(link.group(2))
+            if title is None and text and not _GENERIC_LINK_RE.match(text):
+                title = text
+            documents.append({"title": title, "url": url,
+                              "error": None if title else "the row has no title cell"})
+    return documents
+
+
 def parse_ddg_listing_list(html: str, listing_url: str) -> list[dict[str, Any]]:
     """Parse a flat anchor-list template — no wrapping card/table structure.
 
@@ -418,6 +458,16 @@ _PARSERS = {
 }
 
 
+_SEARCH_RESULT_RE = re.compile(r'<h3[^>]*>\s*<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
+_BUDGET_FILE_RE = re.compile(r"[^\s\"'<>]*/files/budget_document/[^\"'<>]+?\.pdf", re.IGNORECASE)
+
+
+def parse_drupal_search(html: str, search_url: str) -> list[tuple[str, str]]:
+    """``(page address, title)`` of each search result."""
+    return [(urljoin(search_url, unescape(href)), _clean(title))
+            for href, title in _SEARCH_RESULT_RE.findall(html)]
+
+
 def _pagination_urls(html: str, listing_url: str) -> list[str]:
     """Same-listing ``/page/<N>/`` links from a WordPress paginated listing.
 
@@ -493,9 +543,37 @@ class MinistryDDGProbe:
                     documents.append(doc)
         return documents
 
+    def _discover_drupal_search(self) -> list[dict[str, Any]]:
+        """Read every page of the site's search, then the PDF on each result's page."""
+        results: dict[str, str] = {}
+        for page in range(MAX_LISTING_PAGES):
+            r = self.session.get(f"{self.portal.listing_url}&page={page}", timeout=90)
+            r.raise_for_status()
+            found = dict(parse_drupal_search(r.text, self.portal.listing_url))
+            # Past the end, the site repeats its last page.
+            if not found.keys() - results.keys():
+                break
+            results.update(found)
+        documents: list[dict[str, Any]] = []
+        for page_url, title in results.items():
+            year = _YEAR_RE.search(title)
+            if not year or not _DEMAND_GRANT_RE.search(title):
+                continue
+            r = self.session.get(page_url, timeout=90)
+            r.raise_for_status()
+            files = {urljoin(page_url, unescape(f)) for f in _BUDGET_FILE_RE.findall(r.text)}
+            if not files:
+                raise ValueError(f"{page_url}: the page for {title!r} names no PDF")
+            for url in sorted(files):
+                if all(url != d["url"] for d in documents):
+                    documents.append({"title": title, "year": f"{year[1]}-{year[2]}", "url": url})
+        return sorted(documents, key=lambda d: (d["year"], d["url"]))
+
     def discover(self) -> list[dict[str, Any]]:
         if self.portal.template == "wp_json":
             return self._discover_wp_json()
+        if self.portal.template == "drupal_search":
+            return self._discover_drupal_search()
         try:
             parser = _PARSERS[self.portal.template]
         except KeyError as exc:
@@ -527,21 +605,32 @@ class MinistryDDGProbe:
                     page_urls.append(next_url)
         return documents
 
-    def _record(self, doc: dict[str, Any], *, status: str) -> dict[str, Any]:
-        now = _now_iso()
+    def _doc_slug(self, doc: dict[str, Any]) -> str:
+        """The part of the key that names one document within its year."""
         basename = Path(unquote(urlparse(doc["url"]).path)).name
         # Some sources (e.g. mha.gov.in) publish more than one document per
         # fiscal year (Vol-I, Vol-II A/B) — fold a slug of the source
         # filename into the key so those don't collide.
         doc_slug = re.sub(r"[^a-z0-9]+", "-", Path(basename).stem.lower()).strip("-")
-        filename = f"{self.portal.ministry_code}_{doc['year']}_" + safe_filename_segment(basename)
         if self.portal.template == "wp_json":
             # The wp_json site (DST) stores each PDF under a hash that can
             # change on any re-upload, so key and name the record from the
             # document's own title. A year-only title and a longer one for
             # the same year still get different slugs.
             doc_slug = re.sub(r"[^a-z0-9]+", "-", doc["title"].lower()).strip("-") or doc_slug
-            filename = f"{self.portal.ministry_code}_{doc['year']}_{doc_slug}.pdf"
+        return doc_slug
+
+    def _record(self, doc: dict[str, Any], *, status: str) -> dict[str, Any]:
+        now = _now_iso()
+        doc_slug = self._doc_slug(doc)
+        basename = safe_filename_segment(Path(unquote(urlparse(doc["url"]).path)).name)
+        if self.portal.template == "wp_json":
+            basename = f"{doc_slug}.pdf"
+        # "DDG-2014-15.pdf" and "DDG_2014_15.pdf" give one slug, so probe() numbers them.
+        if repeat := doc.get("repeat"):
+            doc_slug = f"{doc_slug}-{repeat}"
+            basename = f"{repeat}_{basename}"
+        filename = f"{self.portal.ministry_code}_{doc['year']}_{basename}"
         dest = self.out_dir / self.portal.ministry_code / filename
         return {
             "key": f"MINISTRY_DDG|{self.portal.ministry_code}|{doc['year']}|{doc_slug}",
@@ -583,9 +672,8 @@ class MinistryDDGProbe:
             record["status"] = "skipped_exists"
             self._finalize(record, dest, dest.read_bytes())
             return self._attach_wayback(record)
-        r = self.session.get(doc["url"], timeout=180, stream=True)
+        r, body = get_capped_response(self.session, doc["url"], timeout=180)
         r.raise_for_status()
-        body = read_capped_response(r)
         if not body.startswith(b"%PDF"):
             record["status"] = "error"
             record["error"] = "response is not a PDF (WAF interstitial?)"
@@ -612,8 +700,20 @@ class MinistryDDGProbe:
         if years:
             wanted = set(years)
             documents = [d for d in documents if d["year"] in wanted]
-        records = [self.download_document(d, dry_run=dry_run) for d in documents]
-        if not dry_run:
-            for record in records:
+        records: list[dict[str, Any]] = []
+        used: dict[tuple[str, str], int] = {}
+        for doc in documents:
+            name = (doc["year"], self._doc_slug(doc))
+            used[name] = used.get(name, 0) + 1
+            if used[name] > 1:
+                doc = {**doc, "repeat": used[name]}
+            try:
+                record = self.download_document(doc, dry_run=dry_run)
+            except Exception as exc:  # noqa: BLE001 - one file must not lose the rest of the series
+                record = self._record(doc, status="error")
+                record["error"] = f"{type(exc).__name__}: {exc}"[:500]
+            # Written at once, so a run that stops keeps the provenance of what it saved.
+            if not dry_run:
                 self.append_manifest(record)
+            records.append(record)
         return records

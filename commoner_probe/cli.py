@@ -998,6 +998,9 @@ def ministry_ddg_cmd(args: argparse.Namespace) -> None:
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
 
+    failed = [record for record in records if record["status"] == "error"]
+    if failed:
+        raise SystemExit(f"{len(failed)} of {len(records)} documents did not arrive. Run the command again")
 
 def cag_cmd(args: argparse.Namespace) -> None:
     out = Path(args.out)
