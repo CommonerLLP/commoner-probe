@@ -48,6 +48,9 @@ Nothing is renamed or removed.
   on a government site. A row with no title says so.
 - **`invariants.archive_members` and `require_all_members`.** They raise when a reader
   skips part of a zip archive.
+- **`academic-jobs` says when an advertisement names another institution.** IISc hosts
+  the advertisement for IISER Bhopal's Director. `named_institution_id` and
+  `named_institution_status` now show that. `institution_id` is still the host.
 - **`max_attempts` on `RetrySession.get` and `post`.** For a request that is slow to
   answer, where the caller decides whether to ask again.
 - **`academia.pdf_text.read_closing_date`.** The ISO date and its status together.

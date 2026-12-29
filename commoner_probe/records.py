@@ -736,6 +736,10 @@ class ManifestAcademicJobRecord:
     #: `not_examined`. Defaults to None, because rows written before this field
     #: existed carry no value and the schema does not require one.
     closing_date_status: str | None = None
+    #: Another institution that the advertisement names, and what a null means:
+    #: `differs`, `host`, `unresolved` or `not_examined`. No claim about the employer.
+    named_institution_id: str | None = None
+    named_institution_status: str | None = None
     info_url: str | None = None
     apply_url: str | None = None
     publications_required: str | None = None

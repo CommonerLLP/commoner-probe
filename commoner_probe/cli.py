@@ -5,6 +5,7 @@ import argparse
 import json
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 from . import __version__
@@ -1612,6 +1613,9 @@ def academic_jobs_cmd(args: argparse.Namespace) -> None:
     records = probe.probe(download=not args.no_download, dry_run=args.dry_run)
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
+    # All "host" means that the matcher never fired, not that every employer is the host.
+    counts = Counter(record["named_institution_status"] for record in records)
+    print(f"named institution: {dict(sorted(counts.items()))}", file=sys.stderr)
 
 
 def extract_debates_cmd(args: argparse.Namespace) -> None:

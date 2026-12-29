@@ -15,6 +15,7 @@ parsers need). Two differences from the origin:
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -169,6 +170,7 @@ def _strip_pagination_noise(text: str) -> str:
     return text
 
 
+@functools.lru_cache(maxsize=256)  # the parser and the record both read it
 def _extract(pdf_path: Path, *, layout: bool) -> str | None:
     """The shared pdftotext -> pdfminer chain, with this package's noise strip.
 
