@@ -1039,6 +1039,33 @@ commoner-probe indiacode --out data/indiacode --all-states --max-acts 5
 | `--rpp` | `100` | Results per listing page |
 | `--dry-run` | off | Emit one planning record per state without fetching |
 
+### `commoner-probe document-listing` — the documents of a government web page
+
+```bash
+commoner-probe document-listing --out data/external-debt \
+  --url https://dea.gov.in/reports-external-debt --download
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output directory |
+| `--url` | required | The first page of the list |
+| `--match` | — | Keep only the titles that fit this pattern |
+| `--download` | off | Save the files. Without it, the run only lists them |
+| `--max-bytes` | `536870912` | Refuse a file larger than this |
+| `--sleep` | `2.0` | Seconds between requests |
+| `--dry-run` | off | Print the records without writing anything |
+
+It reads two layouts: the cards of the shared government design, and a table with a row
+for each document. It follows the "next page" link to the end of the list. A page with
+no list that it can read is an error, never an empty result. A `no_file` row is a document
+that the page names without a link. A table gives its PDF files
+alone, and no date.
+
+One address can hold a new report every year. The printed date is part of the key and of
+the file's name, so a new edition does not replace an old one. A saved file is not
+fetched again while its sha256 is right.
+
 ### `commoner-probe dataverse` — files of a Dataverse dataset
 
 ```bash

@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: MIT
+"""The ``document-listing`` command, against the markup of dea.gov.in on 2026-12-29."""
+
+from __future__ import annotations
+
+import json
+import shutil
+
+import pytest
+
+from commoner_probe import cli, document_listing, schemas
+from commoner_probe.corpus import Corpus
+
+jsonschema = pytest.importorskip("jsonschema")
+LISTING = "https://dea.gov.in/reports-external-debt"
+FILES = "https://dea.gov.in/files/external_debt_documents/"
+PDF = b"%PDF-1.7\nbody\n%%EOF\n"
+SHEET = b"PK\x03\x04 a workbook"
+
+
+def card(title, date, *names):
+    links = "".join(f'<div class="viewButton"><a href="{FILES}{n}" class="viewBtn" id="document">View</a></div>'
+                    for n in names)
+    return (f'<div class="mt-2 customTablebdr"><div class="documentRecordTitle"> \n{title} </div>'
+            f'<div class="col-md-2 col-lg-2 docDate mb-2">\n{date}</div>{links}</div>')
+
+
+def page(*cards, following=None):
+    more = (f'<a href="{following}" title="Go to next page" rel="next" class="pager__link">Next</a>'
+            if following else "")
+    return f'<div class="view-content">{"".join(cards)}</div>{more}<a href="/files/footer.pdf">Policy</a>'
+
+
+STATUS = card("India External Debt - A Status Report 2025-26", "28.09.2026", "IED.pdf")
+SHEETS = card("Statement I of India&#039;s quarterly debt", "31.12.2024", "Statement%20I.xlsx")
+
+
+class Resp:
+    encoding = "utf-8"
+
+    def __init__(self, body, status=200):
+        self.body, self.status_code, self.headers = body, status, {}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise OSError(f"HTTP {self.status_code}")
+
+    def iter_content(self, chunk_size=1):
+        yield self.body
+
+    def close(self):
+        pass
+
+
+class Site:
+    def __init__(self, answers):
+        self.answers, self.asked = answers, []
+
+    def get(self, url, **kwargs):
+        self.asked.append(url)
+        body = self.answers.get(url)
+        if body is None:
+            return Resp(b"gone", 404)
+        return Resp(body if isinstance(body, bytes) else body.encode())
+
+
+def site(**changes):
+    return Site({LISTING: page(STATUS, following="?page=1"), LISTING + "?page=1": page(SHEETS),
+                 FILES + "IED.pdf": PDF, FILES + "Statement%20I.xlsx": SHEET, **changes})
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch, capsys):
+    def go(where, *extra):
+        monkeypatch.setattr(document_listing, "make_session", lambda **_: where)
+        monkeypatch.setattr("sys.argv", ["commoner-probe", "document-listing", "--out", str(tmp_path / "out"),
+                                         "--url", LISTING, "--sleep", "0", *extra])
+        code = 0
+        try:
+            cli.main()
+        except SystemExit as exc:
+            code = exc.code or 0
+        return [json.loads(line) for line in capsys.readouterr().out.splitlines()], code
+    go.out = tmp_path / "out"
+    return go
+
+
+def test_every_page_is_listed_and_nothing_is_saved_by_default(run):
+    where = site()
+    rows, code = run(where)
+    assert code == 0
+    assert [(r["title"], r["published"], r["status"]) for r in rows] == [
+        ("India External Debt - A Status Report 2025-26", "2026-09-28", "listed"),
+        ("Statement I of India's quarterly debt", "2024-12-31", "listed")]
+    assert where.asked == [LISTING, LISTING + "?page=1"]
+    assert not (run.out / "files").exists()
+
+
+def test_a_download_is_hashed_and_a_second_run_asks_for_no_file(run):
+    rows, code = run(site(), "--download")
+    assert code == 0
+    assert [r["status"] for r in rows] == ["downloaded", "downloaded"]
+    assert (run.out / rows[0]["path"]).read_bytes() == PDF
+    for row in rows:
+        jsonschema.validate(row, schemas.load("manifest_document_listing"))
+    for line in (run.out / "_runs.jsonl").read_text().splitlines():
+        jsonschema.validate(json.loads(line), schemas.load("runs"))
+    assert [r.title for r in Corpus(run.out).manifest_document_listing()] == [r["title"] for r in rows]
+
+    again = site()
+    assert run(again, "--download") == ([], 0)
+    assert not [url for url in again.asked if "/files/" in url]
+
+
+def test_a_new_edition_at_the_same_address_does_not_replace_the_old_one(run):
+    first, _ = run(site(), "--download")
+    newer = PDF.replace(b"body", b"next year")
+    changed = card("India External Debt - A Status Report 2026-27", "28.09.2027", "IED.pdf")
+    second, code = run(site(**{LISTING: page(changed), FILES + "IED.pdf": newer}), "--download")
+    assert code == 0
+    assert (run.out / first[0]["path"]).read_bytes() == PDF
+    assert (run.out / second[0]["path"]).read_bytes() == newer
+
+
+@pytest.mark.parametrize("body, reason", [
+    (b"<!doctype html><html>Error</html>", "web page"), (PDF[:-7], "cut short"), (None, "404")])
+def test_a_file_that_does_not_arrive_whole_is_an_error_and_the_rest_go_on(run, body, reason):
+    where = site(**{FILES + "IED.pdf": body})
+    rows, code = run(where, "--download")
+    assert [r["status"] for r in rows] == ["error", "downloaded"]
+    assert reason in rows[0]["error"]
+    assert "did not arrive" in str(code)
+    assert len(list((run.out / "files").iterdir())) == 1
+    assert run(site(), "--download")[0][0]["status"] == "downloaded"
+
+
+@pytest.mark.parametrize("answers", [
+    {LISTING: "<html><p>Under maintenance</p></html>"}, {LISTING + "?page=1": None}])
+def test_a_page_with_no_list_and_a_page_that_fails_are_errors(run, answers):
+    _, code = run(site(**answers))
+    assert "document-listing:" in str(code)
+    last = json.loads((run.out / "_runs.jsonl").read_text().splitlines()[-1])
+    assert last["status"] != "complete"
+
+
+def test_a_card_with_no_link_says_so_and_match_filters_titles(run):
+    where = Site({LISTING: page(card("Report with no file", "01.01.2020"), STATUS)})
+    rows, code = run(where, "--dry-run")
+    assert (rows[0]["url"], rows[0]["status"], code) == (None, "dry_run", 0)
+    assert run(where)[0][0]["status"] == "no_file"
+    shutil.rmtree(run.out)
+    rows, _ = run(where, "--match", "status report", "--dry-run")
+    assert [r["title"] for r in rows] == ["India External Debt - A Status Report 2025-26"]
+    assert not run.out.exists()
+
+
+def test_the_older_table_layout_is_read_too():
+    html = '<table><tr><td>Final Report 2023-24</td><td><a href="/a/1.pdf">View</a></td></tr></table>'
+    assert document_listing.documents(html, "https://x.gov.in/reports/") == [
+        {"title": "Final Report 2023-24", "url": "https://x.gov.in/a/1.pdf", "published": None}]
+
+
+@pytest.mark.parametrize("href, expected", [
+    ("?page=1", LISTING + "?page=1"), ("https://other.example/reports-external-debt?page=1", None),
+    ("/archive?page=1", None)])
+def test_the_next_page_stays_inside_the_listing(href, expected):
+    assert document_listing.next_page(page(STATUS, following=href), LISTING, LISTING) == expected

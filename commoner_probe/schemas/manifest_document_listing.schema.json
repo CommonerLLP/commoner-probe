@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CommonerLLP/commoner-probe/schemas/v1/manifest_document_listing.json",
+  "title": "manifest.jsonl — document that a government web page lists",
+  "description": "One document of one listing. A later run adds a row only when something changed, so the last row for a key is the current one. A new edition at the same address has another date, and so another key.",
+  "type": "object",
+  "required": [
+    "key",
+    "run_id",
+    "kind",
+    "record_type",
+    "source",
+    "page",
+    "title",
+    "published",
+    "url",
+    "status",
+    "path",
+    "bytes",
+    "sha256",
+    "probed_at"
+  ],
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^DOCUMENT\\|.+\\|([0-9]{4}-[0-9]{2}-[0-9]{2}|undated)$"
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "kind": {
+      "const": "listed_document"
+    },
+    "record_type": {
+      "const": "listed_document"
+    },
+    "source": {
+      "type": "string",
+      "format": "uri",
+      "description": "The first page of the list."
+    },
+    "page": {
+      "type": "string",
+      "format": "uri",
+      "description": "The page that named the document."
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "published": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "The date that the page prints. null: the page prints none that this command reads."
+    },
+    "url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "null: the page names the document and links to no file."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "listed",
+        "no_file",
+        "downloaded",
+        "error",
+        "dry_run"
+      ],
+      "description": "no_file: the page names the document and links to no file."
+    },
+    "path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "bytes": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "error": {
+      "type": "string"
+    },
+    "probed_at": {
+      "type": "string"
+    }
+  }
+}

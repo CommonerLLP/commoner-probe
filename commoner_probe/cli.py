@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import tempfile
 from collections import Counter
@@ -31,6 +32,7 @@ from .datamart_file_api import list_path as datamart_list_path
 from .dataverse import DEFAULT_HOST, DataverseProbe
 from .district_handbooks import DistrictHandbooksProbe, IncompleteCatalogue
 from .dmft.mines import MinesDmftProbe
+from .document_listing import DocumentListingProbe
 from .drupal_publication_index import PRS_CRAWL_DELAY_SEC, PrsProbe
 from .dspace import DEFAULT_HANDLE_PREFIX, LegacyDSpaceProbe
 from .dspace_rest import DSpaceRestProbe, IncompleteListing
@@ -1118,6 +1120,19 @@ def attendance_cmd(args: argparse.Namespace) -> None:
     records = probe.probe(max_records=args.max_records, dry_run=args.dry_run)
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
+
+
+def document_listing_cmd(args: argparse.Namespace) -> None:
+    failed = 0
+    try:
+        probe = DocumentListingProbe(Path(args.out), args.url, max_bytes=args.max_bytes, sleep=args.sleep)
+        for record in probe.probe(match=args.match, download=args.download, dry_run=args.dry_run):
+            print(json.dumps(record, ensure_ascii=False), flush=True)
+            failed += record["status"] == "error"
+    except (ValueError, OSError, LookupError, re.error, ChallengeDetected) as exc:
+        raise SystemExit(f"document-listing: {exc}") from exc
+    if failed or set(probe.runlog.statuses) - {"complete"}:
+        raise SystemExit(f"document-listing: a file did not arrive. Run the command again. See {probe.runlog.path}")
 
 
 def dataverse_cmd(args: argparse.Namespace) -> None:
@@ -2567,6 +2582,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="Discover source CSV URLs without fetching CSV rows or writing manifest.jsonl.",
     )
     prs.set_defaults(func=prs_cmd)
+
+    document_listing = sub.add_parser(
+        "document-listing",
+        help="List the documents of a government web page, across all its pages, and save them if asked.",
+        epilog="example: document-listing --out data/external-debt --url https://dea.gov.in/reports-external-debt",
+    )
+    document_listing.add_argument("--out", required=True, help="Output directory")
+    document_listing.add_argument("--url", required=True, help="The first page of the list")
+    document_listing.add_argument("--match", metavar="REGEX", help="Keep only the titles that fit this pattern")
+    document_listing.add_argument("--download", action="store_true", help="Save the files. Without this, only list them")
+    document_listing.add_argument("--max-bytes", type=int, default=MAX_RESPONSE_BYTES,
+                                  help="Refuse a file larger than this (default: 536870912)")
+    document_listing.add_argument("--sleep", type=float, default=2.0, help="Seconds between requests")
+    document_listing.add_argument("--dry-run", action="store_true", help="Print the records without writing anything")
+    document_listing.set_defaults(func=document_listing_cmd)
 
     dataverse = sub.add_parser(
         "dataverse",

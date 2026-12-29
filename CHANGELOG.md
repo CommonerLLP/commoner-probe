@@ -9,6 +9,12 @@ a title twice.
 
 This release is a MINOR. Nothing is renamed or removed.
 
+### Added
+
+- **`document-listing`.** Lists the documents of a government web page, across all its
+  pages, and saves them if asked. It reads the cards of the shared government design and
+  the older tables. The Finance Ministry's external debt reports are one such page.
+
 ### Changed
 
 - **`koha --marc` corrects old counts.** Run it again on a corpus whose

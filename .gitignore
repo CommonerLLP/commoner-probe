@@ -15,6 +15,7 @@ dist/
 
 # Runtime data
 data
+/data-staging/
 data/
 
 # Local coordination and private research state
