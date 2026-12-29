@@ -1,12 +1,14 @@
 {
   "checked": {
-    "india": "2026-12-29"
+    "india": "2026-12-29",
+    "us": "2026-12-29"
   },
   "sources": {
     "abhilekh-patal": {
       "only_from": "",
       "places": {
-        "India": "blocked"
+        "India": "blocked",
+        "US": "blocked"
       },
       "reason": "ChallengeBlocked: abhilekh-patal.in answered with the AWS WAF challenge (HTTP 202), not the catalogue. This source requires India-region egress; a headless browser does not clear it. Run this probe fr",
       "since": "2026-12-29",
@@ -15,7 +17,8 @@
     "academic-jobs-amu": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -24,7 +27,8 @@
     "academic-jobs-anna-university": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -33,7 +37,8 @@
     "academic-jobs-generic": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -42,7 +47,8 @@
     "academic-jobs-iim-recruit": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -51,7 +57,8 @@
     "academic-jobs-iit-gandhinagar": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -60,7 +67,8 @@
     "academic-jobs-iit-hyderabad": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -69,7 +77,8 @@
     "academic-jobs-iit-indore": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -78,25 +87,28 @@
     "academic-jobs-iit-kanpur": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "academic-jobs-iit-rolling": {
-      "only_from": "",
+      "only_from": "India",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "broken"
       },
-      "reason": "",
+      "reason": "From the US: broken. ValueError: iit-bombay yielded no ads: no_ads",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "academic-jobs-private-university": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -105,7 +117,8 @@
     "attendance-ls": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -114,7 +127,8 @@
     "bills-ls": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -123,7 +137,8 @@
     "bills-rs": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -132,7 +147,8 @@
     "budget-rbi": {
       "only_from": "",
       "places": {
-        "India": "blocked"
+        "India": "blocked",
+        "US": "blocked"
       },
       "reason": "document: a bot filter answered, not the source",
       "since": "2026-12-29",
@@ -141,7 +157,8 @@
     "budget-union": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -150,7 +167,8 @@
     "cag-finance-accounts": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -159,7 +177,8 @@
     "ckan-opencity-gba": {
       "only_from": "",
       "places": {
-        "India": "blocked"
+        "India": "blocked",
+        "US": "blocked"
       },
       "reason": "HTTP 403",
       "since": "2026-12-29",
@@ -168,7 +187,8 @@
     "committees-ls": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -177,7 +197,8 @@
     "committees-members-ls": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -186,7 +207,8 @@
     "committees-rs": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -195,7 +217,8 @@
     "dchb-town": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -204,7 +227,8 @@
     "debates-ls": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -213,7 +237,8 @@
     "debates-rs": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -222,7 +247,8 @@
     "doe-pay-allowances": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -231,25 +257,28 @@
     "dpe-csr": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "go-register-ap": {
-      "only_from": "",
+      "only_from": "India",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "broken"
       },
-      "reason": "",
+      "reason": "From the US: broken. ControlFailed: the positive control GoQuery(department='SE', from_date='13-05-2025', to_date='13-05-2025', go_no='19', go_type='1', text='') against https://goir.ap.gov.in/ raised ValueError: URL reje",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "indiacode": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -258,7 +287,8 @@
     "koha-niti": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -267,7 +297,8 @@
     "legacy-dspace-assam-ala": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -276,7 +307,8 @@
     "mca-csr": {
       "only_from": "",
       "places": {
-        "India": "blocked"
+        "India": "blocked",
+        "US": "blocked"
       },
       "reason": "ChallengeDetected: https://mcacdm.nic.in/csr-data: MCA asks for a captcha on every export, and a person must type it. Run `commoner-probe mca-csr --type-captcha`. Or download the CSV in a browser and ",
       "since": "2026-12-29",
@@ -285,25 +317,28 @@
     "mines-dmft-ministry": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "mines-dmft-odisha": {
-      "only_from": "",
+      "only_from": "India",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "unreachable"
       },
-      "reason": "",
+      "reason": "From the US: unreachable. URLError: <urlopen error [Errno 111] Connection refused>",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "ministry-ddg-dea": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -312,7 +347,8 @@
     "ministry-ddg-dst": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -321,7 +357,8 @@
     "ministry-ddg-mha": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -330,7 +367,8 @@
     "mospi-udise": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -339,7 +377,8 @@
     "municipal-budget-gnctd": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -348,7 +387,8 @@
     "municipal-budget-mcd": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -357,7 +397,8 @@
     "myneta-ls2024": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -366,7 +407,8 @@
     "nada": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -375,7 +417,8 @@
     "niti-annual-report": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -384,7 +427,8 @@
     "prs-bill-track": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -393,7 +437,8 @@
     "prs-mp-track-ls": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -402,7 +447,8 @@
     "prs-mp-track-rs": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -411,7 +457,8 @@
     "prs-report-summaries": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -420,7 +467,8 @@
     "prs-vital-stats": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -429,7 +477,8 @@
     "questions-list-ls": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -438,7 +487,8 @@
     "questions-list-rs": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -447,34 +497,38 @@
     "rera-haryana": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "rera-karnataka": {
-      "only_from": "",
+      "only_from": "India",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "unreachable"
       },
-      "reason": "",
+      "reason": "From the US: unreachable. ConnectTimeout: HTTPSConnectionPool(host='rera.karnataka.gov.in', port=443): Max retries exceeded with url: /projectViewDetails (Caused by ConnectTimeoutError(<HTTPSConnection(host='rera.karnataka.gov",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "rera-tamil-nadu": {
-      "only_from": "",
+      "only_from": "India",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "unreachable"
       },
-      "reason": "",
+      "reason": "From the US: unreachable. ConnectTimeout: HTTPSConnectionPool(host='rera.tn.gov.in', port=443): Max retries exceeded with url: /registered-building/tn (Caused by ConnectTimeoutError(<HTTPSConnection(host='rera.tn.gov.in', port",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "sansad-ls": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -483,7 +537,8 @@
     "sansad-rs": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -492,7 +547,8 @@
     "sansad-tabled": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -501,7 +557,8 @@
     "sessions-ls": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -510,7 +567,8 @@
     "sessions-rs": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -519,7 +577,8 @@
     "shrug": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -528,7 +587,8 @@
     "state-assembly-neva": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
@@ -537,25 +597,28 @@
     "state-assembly-probe-neva": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "udise-docs": {
-      "only_from": "",
+      "only_from": "India",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "unreachable"
       },
-      "reason": "",
+      "reason": "From the US: unreachable. ConnectTimeout: HTTPSConnectionPool(host='api.udiseplus.gov.in', port=443): Max retries exceeded with url: /udise-fms/api/fileUpload/getDocument/UploadedFiles/DCF0112.pdf (Caused by ConnectTimeoutErro",
       "since": "2026-12-29",
       "status": "fresh"
     },
     "wayback-recover": {
       "only_from": "",
       "places": {
-        "India": "fresh"
+        "India": "fresh",
+        "US": "fresh"
       },
       "reason": "",
       "since": "2026-12-29",
