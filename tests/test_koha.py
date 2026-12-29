@@ -384,21 +384,39 @@ def test_marc_upgrade_asks_the_source_and_walks_a_grown_portal(tmp_path):
     assert [call for call in repeat.calls if call[0] == "page"] == [("page", 1)]
 
 
-def test_holdings_count_keeps_the_value_from_the_run_that_wrote_it(tmp_path):
-    items = [_item(number, 100) for number in range(1, 4)]
+def test_a_title_that_gains_a_copy_gets_a_new_row_with_the_new_count(tmp_path):
+    items = [_item(1, 100), _item(2, 100), _item(3, 200)]
+    marc = {number: {"leader": f"leader-{number}", "fields": []} for number in (100, 200)}
+    first = _probe(tmp_path, CorpusSession(items, marc=marc), per_page=2).probe(marc=True)
+    assert (first.biblios_added, first.biblios_updated) == (2, 0)
+
+    session = CorpusSession(items + [_item(4, 100)], marc=marc)
+    grown = _probe(tmp_path, session, per_page=2).probe(marc=True)
+
+    assert (grown.biblios_added, grown.biblios_updated) == (0, 1)
+    assert "1 holdings count(s) updated" in grown.report
+    assert [call for call in session.calls if call[0] == "marc"] == [("marc", 100)]
+    biblios = [row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"]
+    assert [(row["biblio_id"], row["holdings_count"]) for row in biblios] == [(100, 2), (200, 1), (100, 3)]
+
+    again = CorpusSession(items + [_item(4, 100)], marc=marc)
+    settled = _probe(tmp_path, again, per_page=2).probe(marc=True)
+    assert settled.biblios_updated == 0
+    assert not [call for call in again.calls if call[0] == "marc"]
+
+
+def test_a_failed_marc_refresh_keeps_the_old_count_and_stays_retryable(tmp_path):
+    items = [_item(1, 100)]
     marc = {100: {"leader": "leader-100", "fields": []}}
     _probe(tmp_path, CorpusSession(items, marc=marc), per_page=2).probe(marc=True)
-    biblios = [row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"]
-    assert {row["biblio_id"]: row["holdings_count"] for row in biblios} == {100: 3}
 
-    grown = items + [_item(4, 100)]
-    result = _probe(tmp_path, CorpusSession(grown, marc=marc), per_page=2).probe(marc=True)
+    grown = items + [_item(2, 100)]
+    broken = _probe(tmp_path, CorpusSession(grown, marc={}), per_page=2).probe(marc=True)
+    assert [unit for unit, _ in broken.failed_units] == ["biblio:100"]
 
-    assert not result.marc_skipped
-    held = sorted(row["item_id"] for row in _manifest(tmp_path) if row["kind"] == "koha_item")
-    assert held == [1, 2, 3, 4]
+    _probe(tmp_path, CorpusSession(grown, marc=marc), per_page=2).probe(marc=True)
     biblios = [row for row in _manifest(tmp_path) if row["kind"] == "koha_biblio"]
-    assert {row["biblio_id"]: row["holdings_count"] for row in biblios} == {100: 3}
+    assert [row["holdings_count"] for row in biblios] == [1, 2]
 
 
 def test_a_failed_first_page_at_a_new_size_still_sweeps_the_rest(tmp_path):

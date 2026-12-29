@@ -1154,10 +1154,11 @@ reports, because a library weeds items. That case does not withhold `--marc`.
 Two counts cannot prove that the same items are on disk. A weeded item can pay
 for an item that the walk missed, and both counts stay equal.
 
-**A `holdings_count` keeps the value from the run that wrote it.** A later run
-does not rewrite a `koha_biblio` row that the manifest already holds. So a biblio
-that gains a holding keeps its old count. Count the `koha_item` rows yourself
-when you need the current number.
+**When a title gains a copy, the next `--marc` run writes a new `koha_biblio`
+row with the new `holdings_count`.** The older row stays. Read the last row for
+each `key`, or you count that title twice. The run asks the source again only for
+the titles whose count changed. A count never falls, because the disk keeps the
+items that a library removes.
 
 A `--marc` run over a corpus that the last walk completed still asks the source
 for page 1. Zero requests cannot prove that a corpus is still complete. When the

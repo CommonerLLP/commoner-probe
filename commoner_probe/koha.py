@@ -44,6 +44,7 @@ class KohaRunResult:
     derived_pages: int | None = None
     items_added: int = 0
     biblios_added: int = 0
+    biblios_updated: int = 0
     truncated: bool = False
     marc_skipped: bool = False
     dry_run: bool = False
@@ -62,6 +63,8 @@ class KohaRunResult:
             f"added {self.items_added} held item(s)",
             f"added {self.biblios_added} held biblio(s)",
         ]
+        if self.biblios_updated:
+            parts.append(f"{self.biblios_updated} holdings count(s) updated")
         if self.truncated:
             parts.append("TRUNCATED by --max-records")
         if self.marc_skipped:
@@ -443,6 +446,10 @@ class KohaProbe:
         return live_total
 
     def _deepen_marc(self, result: KohaRunResult) -> None:
+        """Write a row for each new held biblio, and for each one whose count changed.
+
+        The last row for a key is the current one.
+        """
         holdings: Counter[int] = Counter()
         seen_items: set[str] = set()
         for row in self._manifest_rows("koha_item"):
@@ -451,8 +458,10 @@ class KohaProbe:
                 continue
             seen_items.add(key)
             holdings[int(row["biblio_id"])] += 1
-        existing = {
-            row["key"] for row in self._manifest_rows("koha_biblio") if isinstance(row.get("key"), str)
+        stored_counts = {
+            row["key"]: row.get("holdings_count")
+            for row in self._manifest_rows("koha_biblio")
+            if isinstance(row.get("key"), str)
         }
         with checkpointed_run(
             self.marc_checkpoint,
@@ -461,10 +470,9 @@ class KohaProbe:
         ) as run:
             for biblio_id in sorted(holdings):
                 key = f"KOHA|{self.portal_name}|biblio|{biblio_id}"
-                if biblio_id in run.done:
-                    continue
-                if key in existing:
-                    run.mark(biblio_id)
+                if stored_counts.get(key) == holdings[biblio_id]:
+                    if biblio_id not in run.done:
+                        run.mark(biblio_id)
                     continue
                 try:
                     marc, source_url = self._fetch_marc(biblio_id)
@@ -490,8 +498,10 @@ class KohaProbe:
                 }
                 self._append_records([record])
                 self._emit_records(result, [record])
-                result.biblios_added += 1
-                existing.add(key)
+                if key in stored_counts:
+                    result.biblios_updated += 1
+                else:
+                    result.biblios_added += 1
                 run.mark(biblio_id)
 
     def _dry_run(self) -> KohaRunResult:
@@ -538,7 +548,7 @@ class KohaProbe:
             result.marc_skipped = True
             self._log(
                 "SKIPPED --marc: held-item enumeration is partial. "
-                "A holdings count from a partial corpus is permanent and wrong. "
+                "A holdings count from a partial corpus is wrong. "
                 "Complete the enumeration, then run --marc again."
             )
         self._log(result.report)

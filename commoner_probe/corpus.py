@@ -397,7 +397,11 @@ class Corpus:
                 yield ManifestKohaItemRecord.from_dict(d)
 
     def manifest_koha_biblios(self) -> Iterator[ManifestKohaBiblioRecord]:
-        """Stream held-biblio MARC records from a Koha public REST API."""
+        """Stream held-biblio MARC records from a Koha public REST API.
+
+        A biblio whose holdings count changed has more than one row. The last row
+        for a key is the current one.
+        """
         for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
             if d.get("kind") == "koha_biblio":
                 yield ManifestKohaBiblioRecord.from_dict(d)

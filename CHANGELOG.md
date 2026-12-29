@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.35.0 — unreleased
+
+**A `koha` manifest can now hold more than one row for a title.** When a library
+adds a copy, the next `--marc` run writes a new `koha_biblio` row with the new
+`holdings_count`. Read the last row for each `key`. A sum over all rows counts such
+a title twice.
+
+This release is a MINOR. Nothing is renamed or removed.
+
+### Changed
+
+- **`koha --marc` corrects old counts.** Run it again on a corpus whose
+  `holdings_count` values were too low. It asks the source only for the titles whose
+  count changed. The run report says how many changed.
+
 ## 0.34.0 — 2026-12-29
 
 This release is a MINOR. It adds a command. Nothing is renamed or removed.
