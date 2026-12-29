@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import contextmanager
 
 import pytest
 
@@ -187,3 +188,30 @@ def test_what_is_not_a_doi(value):
 def test_a_host_must_be_a_host_name(tmp_path):
     with pytest.raises(ValueError, match="not a host name"):
         dataverse.DataverseProbe(tmp_path, DOI, host="x.org/evil?")
+
+
+def test_no_request_goes_through_the_http_cache(run):
+    """A cache reads the whole body first, so the size limit would come too late."""
+    class Cached(Site):
+        off = False
+
+        @contextmanager
+        def cache_disabled(self):
+            self.off = True
+            yield
+            self.off = False
+
+        def get(self, url, **kwargs):
+            assert self.off
+            response = super().get(url, **kwargs)
+            chunks = response.iter_content
+
+            def streamed(chunk_size=1):
+                for chunk in chunks(chunk_size):
+                    assert self.off
+                    yield chunk
+            response.iter_content = streamed
+            return response
+
+    records, code = run(Cached(), "--all")
+    assert not code and [r["status"] for r in records] == ["downloaded", "downloaded"]

@@ -32,6 +32,7 @@ from urllib.parse import quote
 from .base import append_jsonl, safe_filename_segment
 from .http_client import (
     MAX_RESPONSE_BYTES,
+    _uncached,
     get_capped_response,
     iter_capped,
     make_session,
@@ -55,7 +56,8 @@ def normal_doi(value: str) -> str:
 def dataset(session: Any, doi: str, *, host: str = DEFAULT_HOST) -> dict[str, Any]:
     """The dataset's record as the API gives it, with its latest published version."""
     url = f"https://{host}/api/datasets/:persistentId/?persistentId={quote(normal_doi(doi), safe=':/')}"
-    _, body = get_capped_response(session, url, timeout=120, refuse_challenges=True)
+    with _uncached(session):
+        _, body = get_capped_response(session, url, timeout=120, refuse_challenges=True)
     answer = json.loads(body)
     if answer.get("status") != "OK":
         raise ValueError(f"{url}: {answer.get('message') or answer.get('status')}")
@@ -198,15 +200,17 @@ class DataverseProbe:
         dest.parent.mkdir(parents=True, exist_ok=True)
         part = dest.with_name(dest.name + ".part")
         try:
-            response = self.session.get(row["url"], stream=True, timeout=300)
-            try:
-                response.raise_for_status()
-                refuse_challenge(response, row["url"])
-                with part.open("wb") as handle:
-                    for chunk in iter_capped(response, max_bytes=self.max_bytes, chunk_size=1 << 20):
-                        handle.write(chunk)
-            finally:
-                response.close()
+            # An HTTP cache reads the whole body first, so the limit would come too late.
+            with _uncached(self.session):
+                response = self.session.get(row["url"], stream=True, timeout=300)
+                try:
+                    response.raise_for_status()
+                    refuse_challenge(response, row["url"])
+                    with part.open("wb") as handle:
+                        for chunk in iter_capped(response, max_bytes=self.max_bytes, chunk_size=1 << 20):
+                            handle.write(chunk)
+                finally:
+                    response.close()
             if problem := _problem(part, row):
                 raise ValueError(f"{row['url']}: {problem}")
             os.replace(part, dest)
