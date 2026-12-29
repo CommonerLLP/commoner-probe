@@ -145,7 +145,8 @@ def sync_issues(combined: Mapping[str, dict], labels: Mapping[str, str],
     for sid, number in open_issues.items():
         entry = combined.get(sid)
         # A source that stopped answering has not recovered. Only a check that reads it can say so.
-        if entry and entry["status"] not in (cs.FRESH, cs.STALE):
+        # A registered source with no entry had no recent check, which says nothing either.
+        if entry["status"] not in (cs.FRESH, cs.STALE) if entry else sid in labels:
             continue
         now = f"The weekly check now reads this source as `{entry['status']}`." if entry else \
             "This source is no longer in the registry."

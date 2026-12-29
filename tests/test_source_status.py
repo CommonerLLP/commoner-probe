@@ -110,6 +110,10 @@ def test_an_issue_stays_open_while_its_source_cannot_be_read(status):
     assert st.sync_issues({"a": entry(status)}, {}, GitHub("Source broken: a")) == []
 
 
+def test_an_issue_stays_open_when_no_check_covers_its_source():
+    assert st.sync_issues({}, {"a": "A source"}, GitHub("Source broken: a")) == []
+
+
 def test_many_new_failures_at_once_open_nothing():
     gh = GitHub()
     with pytest.raises(SystemExit, match="points to the checker"):
