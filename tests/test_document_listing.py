@@ -38,8 +38,8 @@ SHEETS = card("Statement I of India&#039;s quarterly debt", "31.12.2024", "State
 class Resp:
     encoding = "utf-8"
 
-    def __init__(self, body, status=200):
-        self.body, self.status_code, self.headers = body, status, {}
+    def __init__(self, url, body, status=200):
+        self.url, self.body, self.status_code, self.headers = url, body, status, {}
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -53,15 +53,16 @@ class Resp:
 
 
 class Site:
-    def __init__(self, answers):
-        self.answers, self.asked = answers, []
+    def __init__(self, answers, moved=None):
+        self.answers, self.moved, self.asked = answers, moved or {}, []
 
     def get(self, url, **kwargs):
         self.asked.append(url)
+        url = self.moved.get(url, url)
         body = self.answers.get(url)
         if body is None:
-            return Resp(b"gone", 404)
-        return Resp(body if isinstance(body, bytes) else body.encode())
+            return Resp(url, b"gone", 404)
+        return Resp(url, body if isinstance(body, bytes) else body.encode())
 
 
 def site(**changes):
@@ -127,6 +128,19 @@ def test_two_editions_at_one_address_on_one_page_are_both_listed(run):
     rows, code = run(Site({LISTING: page(STATUS, older, older)}))
     assert code == 0
     assert [r["published"] for r in rows] == ["2026-09-28", "2025-09-09"]
+
+
+def test_links_are_read_against_the_address_that_answered(run):
+    """A site can send the page's old address to a new host and folder."""
+    home = "https://www.dea.gov.in/reports/"
+    first = page(STATUS.replace(FILES, ""), following=home + "?page=1")
+    where = Site({home: first, home + "?page=1": page(SHEETS)}, moved={LISTING: home})
+    rows, code = run(where)
+    assert code == 0
+    assert where.asked == [LISTING, home + "?page=1"]
+    assert [(r["url"], r["page"]) for r in rows] == [
+        (home + "IED.pdf", home), (FILES + "Statement%20I.xlsx", home + "?page=1")]
+    assert {r["source"] for r in rows} == {LISTING}
 
 
 @pytest.mark.parametrize("body, reason", [

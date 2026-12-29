@@ -677,7 +677,7 @@ class StdlibSession:
                 # `getattr`, because the header map is the one part of the
                 # urlopen contract a stand-in commonly omits, and a missing
                 # header map must not turn a good response into a crash.
-                return StdlibResponse(url, resp.status, body,
+                return StdlibResponse(getattr(resp, "url", None) or url, resp.status, body,
                                       dict(getattr(resp, "headers", None) or {}))
         except urllib.error.HTTPError as exc:
             _heed_refusal(urlparse(url).netloc, exc.code)

@@ -9,6 +9,7 @@ All tests monkeypatch urlopen — no network, no real robots.txt fetch.
 
 from __future__ import annotations
 
+import io
 import socket
 import types
 import urllib.error
@@ -989,3 +990,18 @@ def test_a_redirect_to_a_private_address_is_refused_before_it_is_sent(monkeypatc
         server.shutdown()
         server.server_close()
     assert asked == ["/go"]
+
+
+def test_the_client_without_the_extra_gives_the_address_that_answered(monkeypatch):
+    """`requests` gives the last address of a redirect, and a page's links depend on it."""
+    class _Answer(io.BytesIO):
+        status, headers, url = 200, {}, "https://www.example.org/new/"
+
+    class _Opener:
+        def open(self, request, timeout):
+            return _Answer(b"page")
+
+    monkeypatch.setattr(hc, "is_safe_url", lambda url: True)
+    monkeypatch.setattr(hc.urllib.request, "build_opener", lambda *_: _Opener())
+    session = hc.StdlibSession(rate_limit_sec=0)
+    assert session.get("https://example.org/old", respect_robots=False).url == "https://www.example.org/new/"

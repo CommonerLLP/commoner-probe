@@ -149,6 +149,7 @@ class DocumentListingProbe:
     def _walk(self) -> Iterator[tuple[str, dict[str, Any]]]:
         """Each document with its page. A page that fails, or holds none, ends the run as an error."""
         page: str | None = self.url
+        listing = None
         visited: set[str] = set()
         while page and page not in visited:
             try:
@@ -159,15 +160,17 @@ class DocumentListingProbe:
                     self.session, page, timeout=60, max_bytes=self.max_bytes, refuse_challenges=True)
                 response.raise_for_status()
                 html = body.decode(response.encoding or "utf-8", errors="replace")
-                found = documents(html, page)
+                here = response.url or page  # after a redirect, links are read against the new address
+                listing = listing or here
+                found = documents(html, here)
                 if not found:
                     raise LookupError(f"{page}: no list of documents that this command can read")
             except Exception as exc:
                 self.runlog.record_bucket(url=page, error=f"{type(exc).__name__}: {exc}"[:500])
                 raise
             for document in found:
-                yield page, document
-            page = next_page(html, page, self.url)
+                yield here, document
+            page = next_page(html, here, listing)
 
     def _row(self, document: dict[str, Any], page_url: str, run_id: str) -> dict[str, Any]:
         name = document["url"] or document["title"]

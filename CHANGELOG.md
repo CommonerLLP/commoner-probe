@@ -30,6 +30,8 @@ This release is a MINOR. Nothing is renamed or removed.
 - **A redirect to a private address is refused.** With `commoner-probe[http]`, only the
   first address was checked. A site could redirect a request to a machine on your own
   network. The client without the extra already checked each redirect.
+- **The client without the extra gives the address that answered.** After a redirect,
+  `response.url` was still the first address.
 
 ## 0.34.0 — 2026-12-29
 
