@@ -385,7 +385,7 @@ class MinistrySeriesProbe:
                 if access["access"] != "open":
                     yield self._row("Documents", url, access, found_in="document_list")
                     continue
-                queue += more_document_pages(page, start)
+                queue += more_document_pages(page, url)
                 for document in parse_document_boxes(page, url):
                     if document["url"] in seen:
                         continue

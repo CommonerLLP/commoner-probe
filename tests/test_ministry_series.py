@@ -175,6 +175,17 @@ def test_the_budget_series_reads_the_archive_page_too(tmp_path):
     assert [(d["year"], d["url"][-5:]) for d in probe.discover()] == [("2026-27", "a.pdf"), ("2014-15", "c.pdf")]
 
 
+def test_a_relative_page_link_in_an_archive_stays_in_the_archive(run, tmp_path):
+    site = Site()
+    site.pages["/documents/budget-archives"] += '<a href="?page=2">2</a>'
+    site.pages["/documents/budget-archives?page=2"] = box("DDG 2013-14", "01-01-2013", "old")
+    records, _ = run("--dry-run", site=site)
+    assert "DDG 2013-14" in {r["metric"] for r in records}
+    probe = MinistryDDGProbe(tmp_path, portal=get_portal("wcd"), sleep=0)
+    probe.session = site
+    assert [d["year"] for d in probe.discover()] == ["2026-27", "2014-15", "2013-14"]
+
+
 def test_latest_capture_can_skip_redirects():
     from commoner_probe.wayback import latest_capture
 

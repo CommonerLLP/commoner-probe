@@ -613,8 +613,9 @@ class MinistryDDGProbe:
                 if doc["url"] not in seen:
                     seen.add(doc["url"])
                     documents.append(doc)
-            more = more_document_pages if self.portal.template == "document_boxes" else _pagination_urls
-            for next_url in more(r.text, self.portal.listing_url):
+            more = (more_document_pages(r.text, url) if self.portal.template == "document_boxes"
+                    else _pagination_urls(r.text, self.portal.listing_url))
+            for next_url in more:
                 if next_url not in page_urls:
                     page_urls.append(next_url)
         return documents
