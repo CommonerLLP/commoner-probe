@@ -49,6 +49,26 @@ def test_iit_kanpur_extracts_department_blocks():
     assert phys["pdf_parsed"] is False
 
 
+def test_iit_kanpur_reads_one_ad_for_each_accordion_and_nothing_else():
+    """On 2026-12-29 the live page gave "Job Description", "Thrust Areas" and its own
+    footer as departments, and missed Mathematics."""
+    pytest.importorskip("bs4")
+    from commoner_probe.academia.parsers import iit_kanpur
+
+    def unit(name, body):
+        return (f'<div class="acc_container"><button class="accordeon">{name}:</button>'
+                f'<div class="acc_panel"><p>{body}</p></div></div>')
+    html = ("<h3>Department-Wise Area of Specialization</h3>"
+            + unit("Chemistry", "Physical Chemistry: spectroscopy. Job Description: teach.")
+            + unit("Mathematics", "Applications are invited in all areas.")
+            + unit("Materials Science Programme", "")
+            + "<p>Application Process: write to us.</p><footer>IIT Kanpur Developed and Maintained By: Web Team</footer>")
+    ads = iit_kanpur.parse(html, "https://iitk.ac.in/dofa", FETCHED)
+    assert [a["department"] for a in ads] == ["Chemistry", "Mathematics", "Materials Science Programme"]
+    assert "Physical Chemistry: spectroscopy" in ads[0]["raw_text_excerpt"]
+    assert ads[2]["raw_text_excerpt"] is None
+
+
 def test_anna_university_parses_recruitment_table():
     pytest.importorskip("bs4")
     from commoner_probe.academia.parsers import anna_university
@@ -369,61 +389,45 @@ def test_get_parser_resolves_iit_gandhinagar():
     assert "iit_gandhinagar" not in UNMIGRATED_PARSERS
 
 
-def test_iit_gandhinagar_pop_page_explodes_departments():
+GANDHINAGAR = """<ul><li><a href="#faculty">Faculty</a></li>
+<li><a href="/careers/pop">Professor of Practice</a></li></ul><p>Faculty Disciplines
+Biological Engineering | Chemistry | Physics Interdisciplinary Centers Archaeological Sciences
+| Design and Innovation | Safety | Sustainable Development
+<a href="/careers/faculty">Find Out More</a> <a href="/careers/apply">Apply Now</a></p>
+<p>Staff Non-Teaching Staff Contractual Staff Project Positions Students</p>"""
+
+
+def test_iit_gandhinagar_lists_faculty_disciplines_as_faculty():
+    """The page lists them under Faculty. They were published as Professor of Practice."""
     pytest.importorskip("bs4")
     from commoner_probe.academia.parsers import iit_gandhinagar
 
-    url = "https://iitgn.ac.in/careers/pop"
-    html = "<p>Disciplines Physics | Chemistry | Mathematics</p>"
-    ads = iit_gandhinagar.parse(html, url, FETCHED)
-    assert len(ads) == 3
-    assert all(a["post_type"] == "Faculty" for a in ads)
-    assert all(a["contract_status"] == "Unknown" for a in ads)
-    assert all(a["apply_url"] == url and a["info_url"] == url for a in ads)
-    assert all(a["title"].startswith("Professor of Practice — ") for a in ads)
-    assert {a["department"] for a in ads} == {"Physics", "Chemistry", "Mathematics"}
+    *faculty, pop = iit_gandhinagar.parse(GANDHINAGAR, "https://iitgn.ac.in/careers", FETCHED)
+    # "Interdisciplinary Centers" is a heading, and "Find Out More" starts the menu.
+    assert [a["department"] for a in faculty] == [
+        "Biological Engineering", "Chemistry", "Physics", "Archaeological Sciences",
+        "Design and Innovation", "Safety", "Sustainable Development"]
+    for a in faculty:
+        assert a["title"] == f"Faculty — {a['department']}"
+        assert a["info_url"] == "https://iitgn.ac.in/careers/faculty"
+        assert a["apply_url"] == "https://iitgn.ac.in/careers/apply"
+        assert a["closing_date_status"] == "not_found"  # the page was read
+        assert "rolling" not in a["raw_text_excerpt"].lower()
+        assert a["raw_text_excerpt"].startswith("Disciplines Biological Engineering |")
+    assert (pop["title"], pop["original_url"], pop["department"]) == (
+        "Professor of Practice", "https://iitgn.ac.in/careers/pop", None)
+    assert pop["closing_date_status"] == "not_examined"  # only its link was seen
 
 
-def test_iit_gandhinagar_pop_page_drops_embedded_heading_and_trailing_nav_noise():
-    """Regression test for a live-page bug: iitgn.ac.in/careers/pop's pipe list has
-    no closing terminator, and embeds a section sub-heading ("Interdisciplinary
-    Centers") between two department names with no separating pipe. This exact
-    text was captured live from the production page — a naive split previously
-    produced "Physics Interdisciplinary Centers Archaeological Sciences" (merged)
-    and "Sustainable Development Find Out More Apply Now Staff Non" (nav bleed).
-    """
+def test_iit_gandhinagar_invents_no_departments():
     pytest.importorskip("bs4")
     from commoner_probe.academia.parsers import iit_gandhinagar
 
-    url = "https://iitgn.ac.in/careers/pop"
-    html = "<p>" + (
-        "Disciplines Biological Engineering | Chemical Engineering |Chemistry | "
-        "Civil Engineering | Computer Science and Engineering | Earth Sciences | "
-        "Electrical Engineering | Humanities and Social Sciences | "
-        "Materials Science and Engineering | Mathematics | Mechanical Engineering | "
-        "Physics Interdisciplinary Centers Archaeological Sciences | "
-        "Biomedical Engineering | Cognitive Science | Design and Innovation | Safety | "
-        "Sustainable Development Find Out More Apply Now Staff Non-Teaching Staff "
-        "Contractual Staff Project Positions Students"
-    ) + "</p>"
-    ads = iit_gandhinagar.parse(html, url, FETCHED)
-    depts = {a["department"] for a in ads}
-    assert len(ads) == 18
-    assert "Physics" in depts and "Archaeological Sciences" in depts
-    assert "Sustainable Development" in depts
-    assert not any("Interdisciplinary Centers" in d for d in depts)
-    assert not any("Find Out More" in d or "Apply Now" in d or "Staff" in d for d in depts)
-
-
-def test_iit_gandhinagar_pop_page_uses_fallback_when_regex_finds_nothing():
-    pytest.importorskip("bs4")
-    from commoner_probe.academia.parsers import iit_gandhinagar
-
-    url = "https://iitgn.ac.in/careers/pop"
-    html = "<p>Professor of Practice positions are open on a rolling basis.</p>"
-    ads = iit_gandhinagar.parse(html, url, FETCHED)
-    assert len(ads) == len(iit_gandhinagar._POP_DEPTS_FALLBACK)
-    assert {a["department"] for a in ads} == set(iit_gandhinagar._POP_DEPTS_FALLBACK)
+    text = "Candidates should write to us with a curriculum vitae."
+    (ad,) = iit_gandhinagar.parse(f"<p>{text}</p>", "https://iitgn.ac.in/careers/pop", FETCHED)
+    assert (ad["title"], ad["department"], ad["raw_text_excerpt"]) == ("Professor of Practice", None, text)
+    assert ad["closing_date_status"] == "not_found"
+    assert iit_gandhinagar.parse("<p>Professor of Practice</p>", "https://iitgn.ac.in/careers", FETCHED) == []
 
 
 def test_iit_gandhinagar_non_pop_page_falls_back_to_generic():
@@ -665,3 +669,66 @@ def test_amu_returns_nothing_for_a_non_json_body():
     from commoner_probe.academia.parsers import get_parser
 
     assert get_parser("amu")("<html>maintenance</html>", "https://api.amu.ac.in/", "2026-11-03") == []
+
+
+# --------------------------------------------------------------------------- #
+# closing_date_status on advertisements that a listing page carries whole      #
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize("wording, closing, status", [
+    ("Application for the faculty position is accepted throughout the year.", None, "rolling"),
+    ("Interested candidates may apply.", None, "not_found"),
+    ("The deadline is January 15, 2027.", "2027-01-15", "read"),
+])
+def test_iit_kanpur_records_what_its_page_says_about_the_date(wording, closing, status):
+    pytest.importorskip("bs4")
+    from commoner_probe.academia.parsers import iit_kanpur
+
+    ads = iit_kanpur.parse(f"<p>{wording}</p><p>Physics: optics. Chemistry: catalysis.</p>",
+                           "https://iitk.ac.in/dofa", FETCHED)
+    assert len(ads) == 2
+    assert {(a["closing_date"], a["closing_date_status"]) for a in ads} == {(closing, status)}
+
+
+def test_the_iim_stub_says_that_its_page_was_read():
+    pytest.importorskip("bs4")
+    from commoner_probe.academia.parsers import iim_recruit
+
+    def status(text):
+        return iim_recruit.parse(f"<p>{text}</p>", "https://iim.example/faculty", FETCHED)[0][
+            "closing_date_status"]
+    assert status("Faculty at our institute") == "not_found"
+    assert status("Applications are accepted throughout the year") == "rolling"
+
+
+def test_a_private_university_link_is_not_a_page_that_was_read():
+    pytest.importorskip("bs4")
+    from commoner_probe.academia.parsers import private_university as pu
+
+    assert pu._make_ad("Faculty", "https://x.example", FETCHED, "text")["closing_date_status"] == "not_found"
+    assert pu._make_ad("Faculty", "https://x.example", FETCHED, "text", read=False)[
+        "closing_date_status"] == "not_examined"
+
+
+def test_iit_gandhinagar_takes_links_and_dates_from_the_faculty_block_only():
+    pytest.importorskip("bs4")
+    from commoner_probe.academia.parsers import iit_gandhinagar
+
+    staff = ('<div><h3>Staff</h3><p>Last date: 15 January 2027</p><a href="/staff">Find out more</a>'
+             '<a href="/staffapply">Apply now</a></div>')
+    for page in (staff + f"<div>{GANDHINAGAR}</div>", f"<div>{GANDHINAGAR}</div>" + staff):
+        ads = [a for a in iit_gandhinagar.parse(page, "https://iitgn.ac.in/careers", FETCHED) if a["department"]]
+        assert {(a["apply_url"], a["info_url"], a["closing_date"]) for a in ads} == {
+            ("https://iitgn.ac.in/careers/apply", "https://iitgn.ac.in/careers/faculty", None)}
+
+
+def test_iit_kanpur_gives_a_unit_its_own_closing_date():
+    pytest.importorskip("bs4")
+    from commoner_probe.academia.parsers import iit_kanpur
+
+    html = "".join(f'<div><button class="accordeon">{name}</button><div class="acc_panel">{body}</div></div>'
+                   for name, body in (("Chemistry", "Last date: 15 January 2027"), ("Physics", "Optics")))
+    dates = lambda page: [a["closing_date"] for a in iit_kanpur.parse(page, "https://iitk.ac.in/dofa", FETCHED)]  # noqa: E731
+    assert dates(html) == ["2027-01-15", None]
+    assert dates(html + "<p>Last date: 20 February 2027</p>") == ["2027-01-15", "2027-02-20"]

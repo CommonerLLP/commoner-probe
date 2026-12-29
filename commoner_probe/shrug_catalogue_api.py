@@ -339,8 +339,8 @@ def respect_robots_for(url: str) -> bool:
     """Whether to check robots.txt before requesting *url*.
 
     True for every host except the SHRUG file bucket, matched by exact hostname.
-    The bucket's /robots.txt answers 403 AccessDenied, which the HTTP client
-    reads as disallow-all. The catalogue page on ``www.devdatalab.org`` keeps its
+    The bucket's /robots.txt answers 403 AccessDenied, so the bucket
+    publishes no rules. The catalogue page on ``www.devdatalab.org`` keeps its
     robots.txt check. The freshness check in ``scripts/source_registry`` uses
     this same predicate.
     """

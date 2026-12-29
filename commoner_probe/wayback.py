@@ -78,7 +78,7 @@ def replay_url(timestamp: str, url: str) -> str:
     return f"{REPLAY_BASE}{timestamp}/{url}"
 
 
-def _latest_capture(url: str, *, session: Any, timeout: float) -> tuple[dict | None, str]:
+def _latest_capture(url: str, *, session: Any, timeout: float, only_ok: bool = False) -> tuple[dict | None, str]:
     """``(capture, reason)`` — separates "no capture" from "could not ask".
 
     The two look identical to a caller that only gets ``None`` back, but they
@@ -89,6 +89,8 @@ def _latest_capture(url: str, *, session: Any, timeout: float) -> tuple[dict | N
     """
     session = session if session is not None else make_session()
     params = {"url": url, "output": "json", "limit": -1, "fl": _CDX_FIELDS}
+    if only_ok:
+        params["filter"] = "statuscode:200"
     try:
         r = session.get(CDX_API, params=params, timeout=timeout)
         r.raise_for_status()
@@ -111,14 +113,19 @@ def _latest_capture(url: str, *, session: Any, timeout: float) -> tuple[dict | N
     }, ""
 
 
-def latest_capture(url: str, *, session: Any = None, timeout: float = DEFAULT_TIMEOUT) -> dict | None:
+def latest_capture(
+    url: str, *, session: Any = None, timeout: float = DEFAULT_TIMEOUT, only_ok: bool = False
+) -> dict | None:
     """Most recent Wayback capture of `url`, or None if there isn't one to hand.
+
+    `only_ok` keeps HTTP 200 captures alone. Without it, the newest capture can be a
+    redirect or an error page.
 
     Returns `timestamp`, `statuscode`, `digest` and a ready-to-cite `snapshot_url`.
     None covers both "never archived" and "index unreachable"; call
     :func:`recheck` when that difference matters.
     """
-    capture, _ = _latest_capture(url, session=session, timeout=timeout)
+    capture, _ = _latest_capture(url, session=session, timeout=timeout, only_ok=only_ok)
     return capture
 
 

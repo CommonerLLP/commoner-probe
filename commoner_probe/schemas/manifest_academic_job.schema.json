@@ -94,6 +94,15 @@
       "enum": ["read", "rolling", "not_found", "not_examined"],
       "description": "What a null closing_date means. read: a date was extracted. rolling: the document states it has no closing date. not_found: the document was read and stated neither. not_examined: no document was opened. Absent on records written before this field existed."
     },
+    "named_institution_id": {
+      "type": ["string", "null"],
+      "description": "The registry id of another institution that the advertisement names. It makes no claim about the employer. institution_id is always the host."
+    },
+    "named_institution_status": {
+      "type": "string",
+      "enum": ["host", "differs", "unresolved", "not_examined"],
+      "description": "What a null named_institution_id means. differs: exactly one other registered institution is named, and the id is set. unresolved: another institution is named, but not which one, or several are. host: the document was read and names no other registered institution. not_examined: no document was read, and the title and address name no other. Absent on records written before this field existed."
+    },
     "original_url": {
       "type": "string"
     },

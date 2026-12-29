@@ -338,11 +338,16 @@ commoner-probe state-assembly-probe --portals gujarat,bla --include-councils
 ```bash
 commoner-probe mca-csr \
   --out data/mca-csr \
-  --years 2022-23
+  --years 2022-23,2023-24 \
+  --type-captcha
 ```
 
 Downloads CSV exports from the MCA CDM CSR data page and writes one
-`manifest.jsonl` record per financial year. Use `--dry-run` to print manifest
+`manifest.jsonl` record per financial year. MCA asks for a captcha on every
+export. With `--type-captcha` the command opens each image and waits for you to
+type it, once per year. It never answers a captcha itself. You can also download
+a CSV in a browser and save it in `--out` as `mca_csr_company_spend_<year>.csv`.
+The next run records that file. Use `--dry-run` to print manifest
 records without opening a network session.
 
 ### `commoner-probe mines-dmft` — Ministry of Mines / DMFT files
@@ -913,7 +918,89 @@ commoner-probe debates \
 | `--from-date` / `--to-date` | — | ISO date bounds (YYYY-MM-DD) |
 | `--max-records` | — | Stop after N new records per Lok Sabha |
 | `--download` | off | Download each day's transcript PDF (+ sha256) |
+| `--official` | off | Rajya Sabha only: read the official debates, 1952 onwards |
 | `--dry-run` | off | List candidate sitting dates without fetching PDFs |
+
+The Rajya Sabha has two sources. The default, the verbatim text, has nothing for
+the early sessions. `--house rs --official` reads the official debates from session 1
+in 1952. A day can hold several versions: Floor (as spoken), Hindi, English, and
+Part-1 Questions and Answers. Each is one record, named in `segment`.
+
+### `commoner-probe assurances` — promises that ministers made in Parliament
+
+```bash
+commoner-probe assurances --out data/assurances --house ls --loksabhas 18 --sessions 7
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output corpus directory |
+| `--house` | `both` | `ls`, `rs` or `both` |
+| `--loksabhas` | `18` | Comma-separated Lok Sabha numbers |
+| `--sessions` | every session | Comma-separated session numbers |
+| `--max-records` | no limit | Stop after N new or changed records |
+| `--download` | off | Save the linked PDFs too |
+| `--dry-run` | off | Print the records without writing anything |
+| `--sleep` | `0.5` | Seconds between requests |
+
+An assurance number is not unique, because one question can hold several promises.
+Count by `key`. `question_key` joins an assurance to its question in a `sansad`
+corpus.
+
+Run the command again to record what changed. A changed assurance gets a new row,
+so the last row for a key is the current one and the earlier rows are its history.
+The command exits 1 when a session or a file did not arrive.
+
+### `commoner-probe district-handbooks` — which census handbooks survive
+
+```bash
+commoner-probe district-handbooks --out data/handbooks --years 2011 --district Ahmadabad --compare-orgi
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output corpus directory |
+| `--years` | 1951 to 2011 | Comma-separated census years |
+| `--state` / `--district` | all | One name, as that census spelled it |
+| `--max-books` | no limit | Stop after N books |
+| `--compare-orgi` | off | Look for each district in the Census office's catalogue |
+| `--dry-run` | off | Print the records without writing anything |
+| `--sleep` | `1.0` | Seconds between requests |
+
+It lists the Development Data Lab's District Handbook Archive and downloads no PDF.
+Ask the Lab before you download the books in bulk. Each census is checked against the
+archive's own totals, and every run looks for one book that the archive holds.
+
+One district can have several books, and one book can cover several districts. Count
+districts by `district_id` and files by `file_id`.
+
+### `commoner-probe ministry-series` — what a ministry already publishes
+
+```bash
+commoner-probe ministry-series --out data/wcd-series --ministry wcd --vantage India --wayback
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output corpus directory |
+| `--ministry` | `wcd` | Women and Child Development is the only one so far |
+| `--vantage` | — | Where you run this. Recorded on each row |
+| `--wayback` | off | Ask the Internet Archive for the first and latest capture |
+| `--download` | off | Save each document, with its SHA-256 |
+| `--dry-run` | off | Print the rows without writing anything |
+| `--sleep` | `1.0` | Seconds between requests |
+
+Each row is one series: a metric in the ministry's words, the levels it is cut by, and
+the periods it covers. A site that refuses, or that needs a script, gets one row that
+says so. Such a row is a gap in the inventory. It does not mean that the ministry
+publishes nothing there.
+
+`linked: false` marks a dashboard that the front page no longer links, although it
+still answers.
+
+Some sites answer only from India. Run it from two places and compare `access`.
+`wayback_first` is the archive's first good capture, so the page was public by then.
+It can be older than that.
 
 ### `commoner-probe indiacode` — state Acts, amendments, rules, notifications
 
@@ -921,14 +1008,20 @@ commoner-probe debates \
 commoner-probe indiacode --out data/indiacode --states "West Bengal,Sikkim"
 ```
 
-Acquires India Code (indiacode.nic.in) state statutory instruments: the Act
-itself plus every Rule, Regulation, Notification, Order, Circular, Ordinance,
-and Statute found on that Act's page. Amendments are not a distinct category
-on the site — they surface as Notification (occasionally Rule) rows whose
-description contains "Amendment"; each record's `is_amendment` flag is
-derived from that text. `--list-states` prints the bundled state -> parent-
-handle registry (36 states/UTs); Central Acts are a separate collection tree
-and out of scope.
+Acquires state Acts from India Code (`indiacode.gov.in`), with every rule,
+regulation, notification, order, circular, ordinance, statute, amendment, form,
+schedule and appendix made under them. Sections hold no file and are left out.
+Central Acts are out of scope. `--list-states` prints the 36 states and union
+territories.
+
+The site moved in 2026 and gave every document a new handle. **Use a new `--out`.**
+Join old and new records on `act_id` or `actid`. The handles do not match.
+
+The site changes some PDFs as it sends them, so one document can have a new
+`sha256` on each download. Compare `source_md5` to see whether a document changed.
+
+A large state is slow to list: Uttar Pradesh takes about 25 minutes before its
+first download.
 
 ```bash
 commoner-probe indiacode --list-states
@@ -943,8 +1036,44 @@ commoner-probe indiacode --out data/indiacode --all-states --max-acts 5
 | `--list-states` | off | Print the state -> parent-handle table and exit |
 | `--max-acts` | — | Stop after N Acts per state (smoke-test brake) |
 | `--no-download` | off | Record instruments without downloading PDFs |
-| `--rpp` | `100` | Results per browse page (India Code enumeration) |
+| `--rpp` | `100` | Results per listing page |
 | `--dry-run` | off | Emit one planning record per state without fetching |
+
+### `commoner-probe dspace` — DSpace 7 and later repositories
+
+```bash
+commoner-probe dspace \
+  --out data/elibrary \
+  --base-url https://elibrary.sansad.in \
+  --portal-name elibrary \
+  --query 'dc.date.issued:2000-08-11 AND dc.identifier.questionnumber:3127' \
+  --download
+```
+
+Reads the REST API that every DSpace 7 or later repository has. Each item becomes
+one record, with all its metadata and a list of its files. Checked against
+Parliament's eLibrary, which holds Lok Sabha questions and debates and the
+councils before 1952.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output directory |
+| `--base-url` | required | Repository root, without `/server/api` |
+| `--portal-name` | required | Short slug for this repository |
+| `--query` | one of these two is required | Solr query over the metadata fields |
+| `--scope` | | UUID or handle of one community or collection |
+| `--max-records` | no limit | Stop after N new records |
+| `--page-size` | `100` | Items per listing page |
+| `--sleep` | `1.0` | Seconds between requests |
+| `--download` | off | Save the files too |
+| `--dry-run` | off | Print the records without writing anything |
+
+Query by field. A plain title search can miss an exact title. Write a query that
+starts with a hyphen as `--query=-field:value`. The command stops
+with an error when the server listed fewer items than it counted, so a short list
+never reads as a complete one. It exits 1 when a file did not arrive.
+
+For older installs without this API, use `legacy-dspace`.
 
 ### `commoner-probe legacy-dspace` — legacy DSpace (XMLUI/JSPUI) portals
 
@@ -964,9 +1093,8 @@ Digital Library (DSpace 6.3, 2,922 items). Metadata-only by default; use
 `--download` to also fetch bitstream PDFs. `--dry-run` lists candidate
 handles from the browse index without fetching item pages.
 
-Distinct from `commoner-probe indiacode`, which targets indiacode.nic.in's
-JSPUI theme specifically (different browse-page markup) — the two adapters
-are kept separate rather than forcing one regex set across both themes.
+Distinct from `commoner-probe indiacode`, which reads a DSpace 9 site through its
+REST API. This command reads the HTML of older installs.
 
 ### `commoner-probe koha` — Koha public REST APIs
 
@@ -985,8 +1113,34 @@ Use `--marc` to write one `koha_biblio` row per distinct held biblio. Each row
 stores the server's MARC-in-JSON verbatim. This option is off by default
 because it adds one request per held biblio.
 
+Each `koha_biblio` row carries a `holdings_count` counted from the held items on
+disk. So the source decides whether `--marc` runs. The run compares the held
+items on disk against the live `X-Total-Count`. It withholds `--marc` when the
+disk holds fewer items than the source reports. It also withholds `--marc` when
+the total changed during the walk. The disk can hold more than the source
+reports, because a library weeds items. That case does not withhold `--marc`.
+`probe.log` and the run report name every skip.
+
+Two counts cannot prove that the same items are on disk. A weeded item can pay
+for an item that the walk missed, and both counts stay equal.
+
+**A `holdings_count` keeps the value from the run that wrote it.** A later run
+does not rewrite a `koha_biblio` row that the manifest already holds. So a biblio
+that gains a holding keeps its old count. Count the `koha_item` rows yourself
+when you need the current number.
+
+A `--marc` run over a corpus that the last walk completed still asks the source
+for page 1. Zero requests cannot prove that a corpus is still complete. When the
+source holds more items than the disk holds, the run walks again from page 1. A
+new item can sort before any page, so a tail walk can miss it.
+
+A resume point belongs to one page size. A run with a different `--per-page`
+therefore walks from page 1 again, and skips the held items already on disk.
+Lower `--per-page` to recover a corpus that timed out at a larger page size.
+
 `probe.log` records truncation, failed units, and count changes. Failed units
-remain retryable. The command exits with status 1 when any unit fails.
+remain retryable. The command exits with status 1 when any unit fails, and when
+it withholds `--marc`.
 
 | Flag | Default | What it does |
 |---|---|---|
@@ -1021,6 +1175,45 @@ commoner-probe budget \
 | `--demands` | `101` | Comma-separated Union Budget demand numbers, e.g. `101,1,33` |
 | `--rbi-url` | RBI default | RBI State-Finances publication page to discover documents from |
 | `--dry-run` | off | Print manifest records without writing (offline for `union-budget`) |
+
+RBI's document host answers this tool with a bot check. The command does not try
+to pass it. It takes the file from the Internet Archive and records the capture in
+`wayback_url` and `wayback_timestamp`. A file with no whole copy there gets
+`status: error`. A full State Finances edition has about 185 files, and the
+archive is asked at most once every 4 seconds, so allow at least 25 minutes.
+
+### `python -m commoner_probe.bihar_aangan visits` — Bihar's register of Anganwadi visits
+
+```bash
+python -m commoner_probe.bihar_aangan visits \
+  --out data/visits \
+  --fys 2425 2526 \
+  --districts 209
+```
+
+One report holds every visit in one project for one financial year. Each report
+becomes one file, `slices/<year>/<district>_<project>.jsonl.gz`.
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output directory |
+| `--fys` | required | Financial years, for example `2526` for 2025-26 |
+| `--districts` | one of these two is required | District codes |
+| `--all-districts` | | Every district. One year is about 540 reports |
+| `--project` | every project | Only this project code |
+| `--rate` | `1.0` | Seconds between requests |
+| `--insecure` | off | Turns off the TLS certificate check |
+
+A report counts as blank only when the portal prints "No Record Available". The
+run lists those in `confirmed_blank.jsonl`. Any other page without visits goes to
+`errors.jsonl`, no file is written, and the command exits 1. Run it again to
+fetch what failed. A large report can take 3 minutes.
+
+The current financial year is still growing. A later run fetches its files again
+once they are a week old, and once more after the year ends.
+
+The rows hold inspectors' login names and free-text remarks, as the portal prints
+them. Check them before you publish.
 
 ### `commoner-probe ckan` — CKAN open-data portal resources
 
@@ -1122,8 +1315,7 @@ with `error: "body isn't a PDF"`, and nothing is written. A page that can't be
 fetched is one `error` record, and the run goes on.
 
 **Decision B: `finance.delhi.gov.in` and robots.txt.** The host's `robots.txt`
-answers 403 to every User-Agent while its pages answer 200, so a strict check
-would refuse every page. The probe skips the robots check for that one host,
+answers 403 to every User-Agent while its pages answer 200. The probe skips the robots check for that one host,
 for both pages and downloads. Every other host keeps the check. Re-verified on
 November 12, 2026.
 
@@ -1336,6 +1528,12 @@ no-results page — so a positive control runs before any empty result is
 reported, and `--no-control` says out loud that the empty result then proves
 nothing. The grid's document links are JavaScript calls rather than hrefs, and
 some orders arrive as Word files, so each saved file is named from the bytes.
+
+**`robots.txt` is not followed for `goir.ap.gov.in`.** The file asks every client
+to stay off the whole site. Government Orders are official public records and the
+server still answers, so the probe reads them. It keeps its real name and waits 5
+seconds between requests. The exception covers this one host, and it does not get
+around a bot filter, a captcha or a login.
 
 ### `commoner-probe doctor` — do the versions agree?
 

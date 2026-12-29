@@ -21,8 +21,9 @@ from pathlib import Path
 
 from commoner_probe.http_client import make_session
 
+from .named_institution import named_institution
 from .parsers import get_parser
-from .pdf_text import Fetcher
+from .pdf_text import Fetcher, extract_text
 from .registry import load_registry, select_institutions
 
 
@@ -94,9 +95,9 @@ class AcademicJobsProbe:
 
         The `user_agent` field also reaches the robots.txt fetch, because
         `_get_robot_parser` keys its cache on `(domain, user_agent)` and sends
-        that string. A WAF that 403s `/robots.txt` for bots reads as
-        disallow-all. An institution blocked that way may need no
-        `robots_override` once its User-Agent gets a real answer.
+        that string. Since 0.33.0 an HTTP error on `/robots.txt` is not a
+        ban, so an institution whose WAF refuses only that file needs neither
+        this field nor `robots_override`.
 
         That fixes one of the two shapes and not the other. Measured
         2026-08-23 on the two institutions that prompted this field:
@@ -188,9 +189,16 @@ class AcademicJobsProbe:
             override_for = inst.get("career_page_url_guess")
         return Fetcher(session or self.session, self.pdf_dir, self.out_dir, override_for)
 
+    def _named_institution(self, ad: dict, inst: dict) -> tuple[str | None, str]:
+        path = self.out_dir / ad["pdf_path"] if ad.get("pdf_path") else None
+        return named_institution(
+            inst, self.registry, title=ad.get("title") or "", url=ad.get("original_url") or "",
+            document=extract_text(path) if path and path.is_file() else None)
+
     def _record(
         self, ad: dict, inst: dict, *, status: str = "ok", source_method: str | None = "official scrape"
     ) -> dict:
+        named_id, named_status = self._named_institution(ad, inst)
         return {
             "key": f"ACAD|{inst['id']}|{ad['id']}",
             "kind": "academic_job_posting",
@@ -201,6 +209,8 @@ class AcademicJobsProbe:
             "institution_short_name": inst.get("short_name"),
             "institution_type": inst.get("type"),
             "state": inst.get("state"),
+            "named_institution_id": named_id,
+            "named_institution_status": named_status,
             "parser": inst.get("parser") or "generic",
             "ad_number": ad.get("ad_number"),
             "title": ad.get("title") or "(untitled)",

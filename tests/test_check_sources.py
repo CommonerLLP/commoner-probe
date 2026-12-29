@@ -246,12 +246,85 @@ def test_classify_content_decoding_error_stays_broken():
     assert kind == cs.BROKEN
 
 
-def test_classify_challenge_is_broken_not_http_error():
+def test_classify_challenge_is_blocked_not_http_error():
     # ChallengeDetected subclasses RuntimeError; its message can carry a
     # URL and must not be read as an HTTP status.
-    kind, status, reason = cs.classify_exception(ChallengeDetected("https://x: HTTP 403 page"))
-    assert (kind, status) == (cs.BROKEN, None)
+    kind, status, reason = cs.classify_exception(ChallengeDetected("https://x: HTTP 503 page"))
+    assert (kind, status) == (cs.BLOCKED, None)
     assert reason.startswith("ChallengeDetected: ")
+
+
+def test_the_abhilekh_waf_challenge_is_blocked():
+    from commoner_probe.catalogue_search_api import ChallengeBlocked
+    assert cs.classify_exception(ChallengeBlocked("AWS WAF challenge"))[0] == cs.BLOCKED
+
+
+def test_classify_robots_refusal_is_blocked():
+    exc = PermissionError("Disallowed by robots.txt: https://x.gov.in/a")
+    assert cs.classify_exception(exc) == (
+        cs.BLOCKED, None, "PermissionError: Disallowed by robots.txt: https://x.gov.in/a")
+
+
+def test_a_local_permission_error_is_not_a_refusal_by_the_source():
+    exc = PermissionError(13, "Permission denied", "/tmp/out")
+    assert cs.classify_exception(exc)[0] == cs.BROKEN
+
+
+@pytest.mark.parametrize("code", [401, 403, 451])
+def test_classify_a_refused_client_is_blocked(code):
+    for exc in (
+        requests.HTTPError("no", response=_Resp(code)),
+        urllib.error.HTTPError("https://x", code, "no", {}, None),
+        RuntimeError(f"HTTP {code} for https://x"),
+    ):
+        assert cs.classify_exception(exc) == (cs.BLOCKED, code, f"HTTP {code}")
+
+
+@pytest.mark.parametrize("cause, kind", [
+    (PermissionError("Disallowed by robots.txt: https://x.gov.in/"), "blocked"),
+    (TimeoutError("timed out"), "no_response"),
+    (KeyError("GO No"), "broken"),
+])
+def test_a_failed_positive_control_is_classified_by_its_cause(cause, kind):
+    from commoner_probe.invariants import ControlFailed
+    exc = ControlFailed("the positive control raised")
+    exc.__cause__ = cause
+    assert cs.classify_exception(exc)[0] == kind
+
+
+def test_a_failed_positive_control_without_a_cause_is_broken():
+    from commoner_probe.invariants import ControlFailed
+    assert cs.classify_exception(ControlFailed("returned nothing"))[0] == cs.BROKEN
+
+
+@pytest.mark.parametrize("head", [
+    b'<!DOCTYPE html><script>window["bobcmn"] = "10/TSPD/30";</script>',
+    b'<html><title>Just a moment...</title><script src="/cdn-cgi/challenge-platform/x">',
+])
+def test_a_bot_filter_page_instead_of_a_document_is_blocked(head):
+    obs, _ = check(_doc_source(), fetch_document=lambda url, headers: (200, "text/html", head))
+    assert obs.outcome == cs.BLOCKED
+    assert obs.reason == "document: a bot filter answered, not the source"
+
+
+def test_an_ordinary_html_page_instead_of_a_document_stays_broken():
+    obs, _ = check(_doc_source(), fetch_document=lambda url, headers: (
+        200, "text/html", b"<html><title>Page not found</title>"))
+    assert obs.outcome == cs.BROKEN
+
+
+def test_a_document_the_source_refuses_to_serve_is_blocked():
+    obs, _ = check(_doc_source(), fetch_document=lambda url, headers: (403, "text/html", b"no"))
+    assert (obs.outcome, obs.http_status) == (cs.BLOCKED, 403)
+
+
+def test_blocked_is_reported_on_the_first_run():
+    committed, _, transitions, pending = cs.resolve(
+        {"s": cs.Observation("s", cs.BLOCKED, "HTTP 403")},
+        committed={"geo_fenced": {}, "sources": {}}, state={},
+        registry_ids={"s"}, today=date(2026, 12, 28))
+    assert committed["sources"]["s"]["status"] == "blocked"
+    assert pending == [] and transitions[0].new == "blocked"
 
 
 def test_classify_json_decode_error_is_broken():
@@ -341,12 +414,12 @@ def test_total_failure_is_classified_too():
     assert obs.outcome == cs.HTTP_ERROR and obs.http_status == 500
 
 
-def test_challenge_page_is_broken():
+def test_challenge_page_is_blocked():
     def fetch():
         raise ChallengeDetected("https://x: challenge page")
 
     obs, _ = check(src(fetch))
-    assert obs.outcome == cs.BROKEN
+    assert obs.outcome == cs.BLOCKED
 
 
 def test_invalid_json_is_broken():
@@ -1493,6 +1566,14 @@ def test_removed_ids_drop_out_with_a_transition_and_unobserved_ids_stay():
     assert transitions == [cs.Transition("gone", "stale", None, "removed from the registry")]
 
 
+def test_a_partial_check_does_not_make_the_other_entries_look_new():
+    old = {"version": 1, "last_run": "2026-09-01", "sources": {}}
+    kwargs = dict(committed={"geo_fenced": {}, "sources": {}}, state=old, registry_ids={"a"}, today=date(2026, 10, 5))
+    _, state, _, _ = cs.resolve({"a": obs("a", cs.FRESH)}, partial=True, **kwargs)
+    assert state["last_run"] == "2026-09-01" and state["sources"]["a"]["status"] == "fresh"
+    assert cs.resolve({"a": obs("a", cs.FRESH)}, **kwargs)[1]["last_run"] == "2026-10-05"
+
+
 def test_geo_fenced_list_passes_through_and_sets_the_manual_reason():
     master = {"geo_fenced": {"h.example": {"note": "n", "verified": "2026-08-14"}}, "sources": {}}
     committed, state, transitions, _ = do_resolve(
@@ -1631,54 +1712,6 @@ def _raise(exc):
     return fetch
 
 
-def test_repo_sources_md_matches_the_committed_sources():
-    # SOURCES.md must hold what the checker would write, or the next run's bot
-    # PR carries an unrelated diff.
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parent.parent
-    committed = cs.load_committed(root / "staleness" / "sources.json")
-    text = (root / "SOURCES.md").read_text(encoding="utf-8")
-    assert text == cs.render_sources_md(committed, cs._load_registry())
-
-
-def test_render_sources_md_sorts_by_status_then_label_and_escapes_pipes():
-    sources = [
-        cs.Source(id="f", label="Zed fresh", host="f.example", fetch=list, required=()),
-        cs.Source(id="s2", label="Beta stale", host="s2.example", fetch=list, required=()),
-        cs.Source(id="s1", label="Alpha stale", host="s1.example", fetch=list, required=()),
-        cs.Source(id="b", label="Broken one", host="b.example", fetch=list, required=()),
-        cs.Source(id="g", label="Geo", host="g.example", fetch=list, required=()),
-    ]
-    committed = {
-        "geo_fenced": {"g.example": {"note": "No response outside India", "verified": "2026-08-14"}},
-        "sources": {
-            "f": {"status": "fresh", "since": "2026-10-01", "reason": ""},
-            "s2": {"status": "stale", "since": "2026-10-02", "reason": "a | b"},
-            "s1": {"status": "stale", "since": "2026-10-03", "reason": "r"},
-            "b": {"status": "broken", "since": "2026-10-04", "reason": "bad"},
-            "g": {"status": "geo-fenced", "since": "2026-10-05", "reason": "verify"},
-            "orphan": {"status": "down", "since": "2026-10-06", "reason": "HTTP 500"},
-        },
-    }
-    text = cs.render_sources_md(committed, sources)
-    assert text.startswith("<!-- Generated by scripts/check_sources.py. ")
-    rows = [line for line in text.splitlines() if line.startswith("| ") and "`" in line]
-    assert [row.split("|")[1].strip() for row in rows] == [
-        "Broken one", "Alpha stale", "Beta stale", "orphan", "Geo", "Zed fresh"]
-    assert "a \\| b" in text
-    assert "| orphan |  | `down` |" in text
-    assert "## Geo-fenced hosts" in text
-    assert "| g.example | No response outside India | 2026-08-14 |" in text
-    assert cs.render_sources_md(committed, sources) == text
-
-
-def test_render_sources_md_omits_the_geo_fenced_section_when_empty():
-    text = cs.render_sources_md({"geo_fenced": {}, "sources": {}}, [])
-    assert "Geo-fenced hosts" not in text
-    assert text.endswith("|---|---|---|---|---|\n")
-
-
 def test_render_summary_lists_every_observation_and_the_pending_sources():
     text = cs.render_summary(
         {"a": obs("a", cs.FRESH, newest="2026-10-01", count=7),
@@ -1689,8 +1722,8 @@ def test_render_summary_lists_every_observation_and_the_pending_sources():
     assert "Pending (first failure)" in text
 
 
-def test_render_pr_body_lists_each_transition():
-    text = cs.render_pr_body([
+def test_render_changes_lists_each_transition():
+    text = cs.render_changes([
         cs.Transition("a", "fresh", "stale", "newest 2026-03-18"),
         cs.Transition("b", None, "down", "HTTP 500"),
         cs.Transition("c", "stale", None, "removed from the registry"),
@@ -1699,7 +1732,6 @@ def test_render_pr_body_lists_each_transition():
     assert "- `a`: fresh → stale (newest 2026-03-18)" in text
     assert "- `b`: (new) → down (HTTP 500)" in text
     assert "- `c`: stale → (removed)" in text
-    assert "SOURCES.md" in text and "manual verification" in text
 
 
 # -- main -------------------------------------------------------------------
@@ -1709,18 +1741,13 @@ def paths(tmp_path):
     return {
         "state": tmp_path / "state.json",
         "json": tmp_path / "staleness" / "sources.json",
-        "md": tmp_path / "SOURCES.md",
         "summary": tmp_path / "summary.md",
-        "pr": tmp_path / "pr.md",
-        "out": tmp_path / "gh_output",
     }
 
 
 def argv(p, *extra, today="2026-10-05"):
     return ["--state", str(p["state"]), "--sources-json", str(p["json"]),
-            "--sources-md", str(p["md"]), "--summary", str(p["summary"]),
-            "--pr-body", str(p["pr"]), "--github-output", str(p["out"]),
-            "--today", today, *extra]
+            "--summary", str(p["summary"]), "--today", today, *extra]
 
 
 def simple_registry(calls=None):
@@ -1750,33 +1777,28 @@ def test_main_normal_run_writes_every_file(tmp_path):
     committed = json.loads(p["json"].read_text())
     assert committed["sources"]["ok"]["status"] == "fresh"
     assert committed["sources"]["old"] == {"status": "stale", "since": "2026-10-05", "reason": "lag 61"}
-    assert "Old source" in p["md"].read_text()
     assert json.loads(p["state"].read_text())["version"] == 1
     assert "`old`" in p["summary"].read_text()
-    assert "`old`: (new) → stale (lag 61)" in p["pr"].read_text()
-    assert p["out"].read_text() == "changes=2\n"
+    assert "`old`: (new) → stale (lag 61)" in p["summary"].read_text()
 
 
 def test_main_second_identical_run_changes_nothing(tmp_path):
     p = paths(tmp_path)
     run_main(p)
-    tracked = [p["json"], p["md"]]
-    for path in tracked:
-        os.utime(path, ns=(1_000_000_000, 1_000_000_000))
-    before = [(path.read_bytes(), path.stat().st_mtime_ns) for path in tracked]
-    p["out"].unlink()
+    os.utime(p["json"], ns=(1_000_000_000, 1_000_000_000))
+    before = p["json"].read_bytes(), p["json"].stat().st_mtime_ns
     assert run_main(p, today="2026-10-12") == 0
-    assert [(path.read_bytes(), path.stat().st_mtime_ns) for path in tracked] == before
-    assert p["out"].read_text() == "changes=0\n"
+    assert (p["json"].read_bytes(), p["json"].stat().st_mtime_ns) == before
+    assert "No source changed status." in p["summary"].read_text()
 
 
 def test_main_missing_state_with_unchanged_statuses_writes_identical_files(tmp_path):
     p = paths(tmp_path)
     run_main(p)
-    first = (p["json"].read_bytes(), p["md"].read_bytes())
+    first = p["json"].read_bytes()
     p["state"].unlink()
     assert run_main(p, today="2026-10-19") == 0
-    assert (p["json"].read_bytes(), p["md"].read_bytes()) == first
+    assert p["json"].read_bytes() == first
 
 
 def test_main_malformed_sources_json_returns_1_and_leaves_it_alone(tmp_path, capsys):
@@ -1785,7 +1807,7 @@ def test_main_malformed_sources_json_returns_1_and_leaves_it_alone(tmp_path, cap
     p["json"].write_text("{not json")
     assert run_main(p) == 1
     assert p["json"].read_text() == "{not json"
-    assert not p["md"].exists() and not p["state"].exists()
+    assert not p["state"].exists()
     assert "sources.json" in capsys.readouterr().err
 
 
@@ -1823,8 +1845,7 @@ def test_main_inconclusive_run_returns_2_and_writes_no_committed_files(tmp_path,
     registry = [cs.Source(id=f"s{i}", label=f"S{i}", host=f"h{i}.example", fetch=down,
                           required=("title",)) for i in range(5)]
     assert run_main(p, registry=registry) == 2
-    assert not p["json"].exists() and not p["md"].exists() and not p["state"].exists()
-    assert not p["pr"].exists() and not p["out"].exists()
+    assert not p["json"].exists() and not p["state"].exists()
     assert "5 of 5 sources gave no response" in capsys.readouterr().err
     assert p["summary"].exists()
 
@@ -1843,12 +1864,8 @@ def test_main_geo_fenced_host_is_skipped_with_the_manual_reason(tmp_path):
     assert committed["geo_fenced"]["old.example"]["verified"] == "2026-08-14"
 
 
-@pytest.mark.parametrize("value, note", [
-    ("blocks non-India IPs", "blocks non-India IPs"),
-    (None, ""),
-    (["odd"], ""),
-])
-def test_main_tolerates_a_geo_fenced_value_that_is_not_an_object(tmp_path, value, note):
+@pytest.mark.parametrize("value", ["blocks non-India IPs", None, ["odd"]])
+def test_main_tolerates_a_geo_fenced_value_that_is_not_an_object(tmp_path, value):
     p = paths(tmp_path)
     p["json"].parent.mkdir()
     p["json"].write_text(cs.render_committed(
@@ -1857,7 +1874,6 @@ def test_main_tolerates_a_geo_fenced_value_that_is_not_an_object(tmp_path, value
     committed = json.loads(p["json"].read_text())
     assert committed["sources"]["old"]["reason"] == "verify by hand (last verified unknown)"
     assert committed["geo_fenced"]["old.example"] == value  # the hand-edited list is kept as is
-    assert f"| old.example | {note} |  |" in p["md"].read_text()
 
 
 def test_main_passes_the_whole_state_dict_so_count_floor_sees_max_count(tmp_path):
@@ -1926,3 +1942,18 @@ def test_document_200_with_csv_passes_any_non_html():
             document_kind="any-non-html")
     obs, _ = check(s, fetch_document=lambda u, h: (200, "text/csv", b"a,b\n1,2\n"))
     assert obs.outcome == cs.FRESH
+
+
+def test_main_publishes_no_home_folder_and_no_ip_address(tmp_path):
+    from pathlib import Path
+
+    def refused():
+        raise ValueError(f"{Path.home()}/x.pem refused your address 203.0.113.9, version 1.2.3")
+
+    p = paths(tmp_path)
+    run_main(p, registry=[cs.Source(id="a", label="A", host="a.example", fetch=refused,
+                                    required=("title",))])
+    for path in p.values():
+        text = path.read_text()
+        assert str(Path.home()) not in text and "203.0.113.9" not in text
+    assert "~/x.pem refused your address (IP address), version 1.2.3" in p["json"].read_text()

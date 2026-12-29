@@ -11,7 +11,13 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from commoner_probe.http_client import USER_AGENT, verifying_context
+from commoner_probe.http_client import (
+    USER_AGENT,
+    ChallengeDetected,
+    is_web_page,
+    refuse_web_page,
+    verifying_context,
+)
 
 MINES_BASE_URL = "https://mines.gov.in/webportal"
 ODISHA_BASE_URL = "https://dmf.odisha.gov.in"
@@ -205,7 +211,8 @@ class MinesDmftProbe:
         if dry_run:
             return record
 
-        if dest.exists():
+        may_be_page = endpoint.media_type == "text/html"
+        if dest.exists() and (may_be_page or not is_web_page(dest.read_bytes())):
             body = dest.read_bytes()
             record["status"] = "skipped_exists"
             record["sha256"] = hashlib.sha256(body).hexdigest()
@@ -226,6 +233,13 @@ class MinesDmftProbe:
                 if attempt == max_retries - 1:
                     raise
                 time.sleep(2 ** attempt)
+        if not may_be_page:
+            try:
+                refuse_web_page(body, endpoint.url)
+            except (ChallengeDetected, ValueError) as exc:
+                record["status"] = "error"
+                record["error"] = str(exc)
+                return record
 
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(body)
@@ -248,11 +262,10 @@ class MinesDmftProbe:
     def probe_sources(self, sources: list[str], *, dry_run: bool = False) -> list[dict]:
         endpoints = self.endpoints_for(sources)
         opener = self._build_opener()
-        records = [
-            self.download_endpoint(opener, endpoint, dry_run=dry_run)
-            for endpoint in endpoints
-        ]
-        if not dry_run:
-            for record in records:
+        records = []
+        for endpoint in endpoints:
+            record = self.download_endpoint(opener, endpoint, dry_run=dry_run)
+            if not dry_run:
                 self.append_manifest(record)
+            records.append(record)
         return records

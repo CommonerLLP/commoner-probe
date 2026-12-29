@@ -1135,3 +1135,45 @@ def test_schema_enum_matches_document_classes():
 
 
 FETCHED_GENERIC = datetime(2026, 10, 31)
+
+
+def test_a_printed_last_date_beats_a_mention_of_a_rolling_call():
+    """IIT Goa's 2021 special drive names the institute's other, rolling call."""
+    from commoner_probe.academia.pdf_text import read_closing_date
+
+    other = ("Applicants to the Rolling Advertisement who are interested in being considered "
+             "for this special recruitment drive must apply again.\n")
+    assert read_closing_date(other + "Last Date of Application: 02 November 2021") == ("2021-11-02", "read")
+    assert read_closing_date(other) == (None, "rolling")
+
+
+def test_a_current_date_beats_an_old_one():
+    from commoner_probe.academia.pdf_text import find_deadline, read_deadline
+
+    text = "Last date: 02 November 2021 (extended)\nLast date: 31 December 2099"
+    assert read_deadline(text) == ("31 December 2099", "read")
+    assert find_deadline("Last date: 02 November 2021") is None
+
+
+def test_a_refused_page_stays_not_examined(tmp_path):
+    from commoner_probe.academia.probe import AcademicJobsProbe
+
+    probe = AcademicJobsProbe(tmp_path, sleep=0)
+    inst = {"id": "iim-x", "name": "X", "parser": "iim_recruit", "career_page_url_guess": "https://x.example"}
+    probe._fetch_listing = lambda *a, **k: ("", "robots_blocked", None)
+    (rec,) = probe.probe_institution(inst, pdf=None, dry_run=False)
+    assert (rec["fetch_status"], rec["closing_date_status"]) == ("robots_blocked", "not_examined")
+
+
+@pytest.mark.parametrize("title", [
+    "Notice No. 02/NF-20: Accountant Selection process",
+    "Notice No. 04/NF-20: Physical Training Instructor Selection Process",
+    "Notice for selection process for the position of Library Trainee",
+    "Advertisement for Operations Manager in SATHI Centre",
+    "Applications are invited for the post of Project Attendant",
+    "Notice for selection process for Science Communication Officer",
+])
+def test_support_roles_are_non_faculty(title):
+    from commoner_probe.academia.parsers.parser_utils import classify_post_type
+
+    assert classify_post_type(title) == "NonFaculty"

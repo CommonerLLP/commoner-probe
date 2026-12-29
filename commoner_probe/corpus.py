@@ -53,19 +53,23 @@ from .records import (
     ManifestBillRecord,
     ManifestBudgetRecord,
     ManifestCagStateAccountRecord,
+    ManifestCensusHandbookRecord,
     ManifestCkanResourceRecord,
     ManifestCommitteeReportRecord,
     ManifestCourtRecord,
     ManifestDchbTownReleaseRecord,
     ManifestDoePayAllowancesRecord,
     ManifestDpeCsrRecord,
+    ManifestDspaceRestRecord,
     ManifestFloorDebateRecord,
+    ManifestGovtAssuranceRecord,
     ManifestIndiaCodeRecord,
     ManifestKohaBiblioRecord,
     ManifestKohaItemRecord,
     ManifestLegacyDspaceRecord,
     ManifestMcaCsrRecord,
     ManifestMinesDmftRecord,
+    ManifestMinistrySeriesRecord,
     ManifestMospiRecord,
     ManifestMunicipalBudgetRecord,
     ManifestMynetaRecord,
@@ -267,6 +271,24 @@ class Corpus:
             if d.get("kind") == "academic_job_posting":
                 yield ManifestAcademicJobRecord.from_dict(d)
 
+    def manifest_census_handbooks(self) -> Iterator[ManifestCensusHandbookRecord]:
+        """Stream the districts and books of the District Handbook Archive."""
+        for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
+            if d.get("kind") in ("census_handbook_district", "census_handbook_book"):
+                yield ManifestCensusHandbookRecord.from_dict(d)
+
+    def manifest_ministry_series(self) -> Iterator[ManifestMinistrySeriesRecord]:
+        """Stream the series that a ministry publishes, one row for each check."""
+        for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
+            if d.get("kind") == "ministry_series":
+                yield ManifestMinistrySeriesRecord.from_dict(d)
+
+    def manifest_govt_assurances(self) -> Iterator[ManifestGovtAssuranceRecord]:
+        """Stream Government Assurance rows from manifest.jsonl, history included."""
+        for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
+            if d.get("kind") == "govt_assurance":
+                yield ManifestGovtAssuranceRecord.from_dict(d)
+
     def manifest_floor_debates(self) -> Iterator[ManifestFloorDebateRecord]:
         """Stream Lok Sabha floor-debate records from manifest.jsonl."""
         for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
@@ -348,6 +370,12 @@ class Corpus:
         for d in _iter_jsonl(self.out_dir / "questions_list.jsonl"):
             if d.get("kind") == "question_list_row":
                 yield QuestionListRowRecord.from_dict(d)
+
+    def manifest_dspace_rest(self) -> Iterator[ManifestDspaceRestRecord]:
+        """Stream DSpace 7+ item records from manifest.jsonl."""
+        for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
+            if d.get("kind") == "dspace_rest_item":
+                yield ManifestDspaceRestRecord.from_dict(d)
 
     def manifest_legacy_dspace(self) -> Iterator[ManifestLegacyDspaceRecord]:
         """Stream legacy-DSpace item records from manifest.jsonl."""
@@ -548,6 +576,9 @@ class Corpus:
         "manifest_budget": "manifest_budget",
         "manifest_academic_jobs": "manifest_academic_jobs",
         "manifest_floor_debates": "manifest_floor_debates",
+        "manifest_govt_assurances": "manifest_govt_assurance",
+        "manifest_ministry_series": "manifest_ministry_series",
+        "manifest_census_handbooks": "manifest_census_handbook",
         "manifest_bills": "manifest_bills",
         "manifest_indiacode": "manifest_indiacode",
         "manifest_attendance": "manifest_attendance",
@@ -558,6 +589,7 @@ class Corpus:
         "manifest_prs_publications": "manifest_prs_publications",
         "manifest_nai_catalogue": "manifest_nai_catalogue",
         "manifest_wayback_captures": "manifest_wayback_captures",
+        "manifest_dspace_rest": "manifest_dspace_rest",
         "manifest_legacy_dspace": "manifest_legacy_dspace",
         "manifest_koha_items": "manifest_koha_items",
         "manifest_koha_biblios": "manifest_koha_biblios",

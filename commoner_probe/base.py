@@ -24,6 +24,17 @@ def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def append_jsonl(path: Path, row: dict) -> None:
+    """Add one record. A line that a stopped run cut short stays apart from it."""
+    with path.open("ab+") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        if size:
+            handle.seek(size - 1)
+            if handle.read(1) != b"\n":
+                handle.write(b"\n")
+        handle.write((json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
 def safe_filename_segment(value: object, *, collapse: bool = False, strip: bool = True) -> str:
     """Sanitize an attacker-controllable string for use in a filesystem path.
 

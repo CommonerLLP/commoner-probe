@@ -79,24 +79,17 @@ def test_robots_timeout_fails_open(monkeypatch):
     assert rp.can_fetch(hc.USER_AGENT, "https://slowhost.example/anything") is True
 
 
-def test_robots_403_disallows_all(monkeypatch):
+@pytest.mark.parametrize("code", [401, 403, 404, 410, 500, 503])
+def test_an_error_on_robots_txt_is_not_a_ban(monkeypatch, code):
+    """RFC 9309 section 2.3.1.3: when robots.txt answers 4xx, a crawler may
+    access any resource. www.niti.gov.in and CAG's document host answer 403 for
+    the file and 200 for the documents."""
     _clear_cache()
 
-    def forbidden(req, timeout=None, context=None):
-        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", hdrs=None, fp=None)
+    def refuse(req, timeout=None, context=None):
+        raise urllib.error.HTTPError(req.full_url, code, "no", hdrs=None, fp=None)
 
-    monkeypatch.setattr(hc.urllib.request, "urlopen", forbidden)
-    rp = hc._get_robot_parser("https://forbid.example/x")
-    assert rp.can_fetch(hc.USER_AGENT, "https://forbid.example/anything") is False
-
-
-def test_robots_404_fails_open(monkeypatch):
-    _clear_cache()
-
-    def notfound(req, timeout=None, context=None):
-        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", hdrs=None, fp=None)
-
-    monkeypatch.setattr(hc.urllib.request, "urlopen", notfound)
+    monkeypatch.setattr(hc.urllib.request, "urlopen", refuse)
     rp = hc._get_robot_parser("https://nofile.example/x")
     assert rp.can_fetch(hc.USER_AGENT, "https://nofile.example/anything") is True
 
@@ -131,31 +124,6 @@ def test_robots_fetch_uses_given_user_agent(monkeypatch):
     assert captured["user_agent"] == "my-custom-agent/1.0"
 
 
-def test_user_agent_override_avoids_waf_false_positive(monkeypatch):
-    """Reproduces the mha.gov.in bug: a WAF returns 403 (not 404) for
-    commoner-probe's default URL-bearing User-Agent, which the fail-open
-    design's 401/403 branch turns into a real 'disallow all' — even though
-    the site has no robots.txt. A scheme-free override User-Agent clears the
-    WAF and gets the true 404 fail-open response. Verified live against
-    mha.gov.in 2026-07-09; this test pins the behaviour without network."""
-    _clear_cache()
-
-    def waf_sensitive_urlopen(req, timeout=None, context=None):
-        ua = req.headers.get("User-agent")
-        if ua == hc.USER_AGENT:  # default UA — WAF blocks it
-            raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", hdrs=None, fp=None)
-        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", hdrs=None, fp=None)  # no robots.txt
-
-    monkeypatch.setattr(hc.urllib.request, "urlopen", waf_sensitive_urlopen)
-
-    rp_default = hc._get_robot_parser("https://waf.example/page")
-    assert rp_default.can_fetch(hc.USER_AGENT, "https://waf.example/page") is False
-
-    _clear_cache()
-    rp_override = hc._get_robot_parser("https://waf.example/page", user_agent="scheme-free-agent/1.0")
-    assert rp_override.can_fetch("scheme-free-agent/1.0", "https://waf.example/page") is True
-
-
 def test_make_session_applies_user_agent_override():
     session = hc.make_session(user_agent="override-agent/2.0")
     assert session.headers["User-Agent"] == "override-agent/2.0"
@@ -167,35 +135,27 @@ def test_make_session_default_user_agent_unchanged():
 
 
 def test_robot_parser_is_cached_per_domain_and_user_agent(monkeypatch):
-    """Regression for the Codex PR#41 finding: the cache was keyed by domain
-    only, so the first UA's robots result stuck for every later session with
-    a different UA against the same host — e.g. a WAF 403 for the default UA
-    (read as disallow-all) would also block a scheme-free UA that the WAF
-    would have let through."""
+    """A cache keyed by domain only gave the first User-Agent's rules to every
+    later session, so a ban on one client also stopped a client it permits."""
     _clear_cache()
     calls: list[str] = []
 
-    def waf_sensitive_urlopen(req, timeout=None, context=None):
+    def per_agent_urlopen(req, timeout=None, context=None):
         ua = req.headers.get("User-agent")
         calls.append(ua)
-        if ua == hc.USER_AGENT:
-            raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", hdrs=None, fp=None)
-        return _FakeResp(b"User-agent: *\nDisallow:\n")
+        rule = b"/" if ua == hc.USER_AGENT else b""
+        return _FakeResp(b"User-agent: *\nDisallow: " + rule + b"\n")
 
-    monkeypatch.setattr(hc.urllib.request, "urlopen", waf_sensitive_urlopen)
+    monkeypatch.setattr(hc.urllib.request, "urlopen", per_agent_urlopen)
 
-    rp_default = hc._get_robot_parser("https://multi-ua.example/page")
-    assert rp_default.can_fetch(hc.USER_AGENT, "https://multi-ua.example/page") is False
+    def allowed(ua):
+        page = "https://multi-ua.example/page"
+        return hc._get_robot_parser(page, user_agent=ua).can_fetch(ua, page)
 
-    # Pre-fix this returned the cached disallow-all parser for the domain.
-    rp_override = hc._get_robot_parser("https://multi-ua.example/page", user_agent="scheme-free/1.0")
-    assert rp_override.can_fetch("scheme-free/1.0", "https://multi-ua.example/page") is True
-    assert len(calls) == 2  # robots.txt fetched per (domain, UA), not once per domain
-
-    # The first UA's cached parser is untouched by the second's.
-    rp_default_again = hc._get_robot_parser("https://multi-ua.example/page")
-    assert rp_default_again.can_fetch(hc.USER_AGENT, "https://multi-ua.example/page") is False
-    assert len(calls) == 2
+    assert allowed(hc.USER_AGENT) is False
+    assert allowed("other/1.0") is True
+    assert allowed(hc.USER_AGENT) is False
+    assert len(calls) == 2  # once per (domain, User-Agent)
 
 
 def test_stdlib_response_exposes_requests_compatible_content():
@@ -715,16 +675,15 @@ def test_stdlib_session_body_read_is_bounded(monkeypatch):
         hc.StdlibSession().get("https://example.gov.in/huge")
 
 
-def _waf_session(monkeypatch):
-    """A RetrySession whose robots.txt answers 403 to the default User-Agent
-    and 404 (no robots.txt, fail open) to any other, like indiabudget.gov.in."""
+def _banned_default_session(monkeypatch):
+    """A RetrySession on a host that bans the default User-Agent and no other."""
     monkeypatch.setattr(hc, "is_safe_url", lambda url: True)
 
-    def waf_urlopen(req, timeout=None, context=None):
-        status = 403 if req.headers.get("User-agent") == hc.USER_AGENT else 404
-        raise urllib.error.HTTPError(req.full_url, status, "x", hdrs=None, fp=None)
+    def per_agent_urlopen(req, timeout=None, context=None):
+        rule = b"/" if req.headers.get("User-agent") == hc.USER_AGENT else b""
+        return _FakeResp(b"User-agent: *\nDisallow: " + rule + b"\n")
 
-    monkeypatch.setattr(hc.urllib.request, "urlopen", waf_urlopen)
+    monkeypatch.setattr(hc.urllib.request, "urlopen", per_agent_urlopen)
     session = hc.RetrySession(rate_limit_sec=0)
     session._session = _StubTransport([200])
     session._session.headers = hc.requests.structures.CaseInsensitiveDict(
@@ -737,11 +696,10 @@ def _waf_session(monkeypatch):
 @pytest.mark.parametrize("header_key", ["User-Agent", "user-agent"])
 def test_retry_session_robots_check_uses_the_request_user_agent(monkeypatch, header_key):
     """The requests-backed session checked robots.txt as the session default
-    and ignored a per-request User-Agent, so a WAF that 403s the default
-    (budget-union) turned into "disallow all" for a request that sends its own
-    identity. A lowercase key must count too."""
+    and ignored a per-request User-Agent, so a ban on the default also stopped a
+    request that sends its own identity. A lowercase key must count too."""
     _clear_cache()
-    session = _waf_session(monkeypatch)
+    session = _banned_default_session(monkeypatch)
     resp = session.get(
         "https://waf.example/doc.xlsx", headers={header_key: "scheme-free-agent/1.0"}
     )
@@ -751,7 +709,7 @@ def test_retry_session_robots_check_uses_the_request_user_agent(monkeypatch, hea
 @requires_requests
 def test_retry_session_robots_check_still_blocks_the_default_user_agent(monkeypatch):
     _clear_cache()
-    session = _waf_session(monkeypatch)
+    session = _banned_default_session(monkeypatch)
     with pytest.raises(PermissionError, match="robots.txt"):
         session.get("https://waf.example/doc.xlsx")
 

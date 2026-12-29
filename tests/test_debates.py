@@ -386,3 +386,42 @@ def test_legacy_ok_rows_resume_by_pdf_path_presence(tmp_path):
     # only the metadata-only legacy day is re-processed (1 Feb has no pdf)
     assert {r["key"] for r in records} == {"DEBATE|18|7|2026-01-29"}
     assert records[0]["fetch_status"] == "downloaded"
+
+
+def test_official_rajya_sabha_debates_keep_every_version(tmp_path):
+    """The live answer for sessions 1 and 270, cut to the fields that matter."""
+    base = "https://cms.example/Floor/270/"
+
+    class Session(FakeSession):
+        def get(self, url, **kwargs):
+            if "date-wise-debate" not in url:
+                return super().get(url, **kwargs)
+            return FakeResponse([
+                {"sessionNumber": 270, "date": "12/03/2026", "fileDetail": [
+                    {"fileVersion": "Floor", "fileUrl": base + "a b.pdf"},
+                    {"fileVersion": "Floor", "fileUrl": base + "2.pdf"},
+                    {"fileVersion": "Part-1 Questions and Answers", "fileUrl": base + "q.PDF"}]},
+                {"sessionNumber": 270, "date": "11/03/2026", "fileDetail": [
+                    {"fileVersion": "Floor", "fileUrl": base + "1.pdf"}]}])
+
+    probe = _probe(tmp_path, house="rs", rs_official=True)
+    probe.session = Session()
+    probe.rs_session_catalog = lambda: [{"session": "270", "sittingDates": []}]
+    records = probe.probe()
+    assert [(r["date"], r["segment"]) for r in records] == [
+        ("2026-03-11", "Floor"), ("2026-03-12", "Floor"), ("2026-03-12", "Floor 2"),
+        ("2026-03-12", "Part-1 Questions and Answers")]
+    assert records[1]["pdf_url"] == base + "a%20b.pdf"
+    assert {r["source"] for r in records} == {"sansad.in/api_rs/debate/date-wise-debate"}
+    assert probe.probe() == []
+
+
+def test_official_needs_the_rajya_sabha(tmp_path, monkeypatch):
+    import pytest
+
+    from commoner_probe import cli
+
+    monkeypatch.setattr("sys.argv", ["commoner-probe", "debates", "--out", str(tmp_path / "out"), "--official"])
+    with pytest.raises(SystemExit, match="Add --house rs"):
+        cli.main()
+    assert not (tmp_path / "out").exists()

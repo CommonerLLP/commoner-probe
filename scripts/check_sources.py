@@ -8,12 +8,12 @@ document, and evaluates the entry's freshness rules.
 
 This module holds the data model, exception classification, date handling,
 registry ordering, the per-source check sequence, and the run loop. The
-statuses (`fresh`, `stale`, `broken`, `down`, `unreachable`, `geo-fenced`)
+statuses (`fresh`, `stale`, `broken`, `blocked`, `down`, `unreachable`, `geo-fenced`)
 are defined in the "Statuses" table of
 notes/specs/2026-10-05-source-freshness-check-design.md. `run_checks` reports
 what one run observed. `resolve` turns observations into statuses across runs
-with the two-run rule, the render functions write the committed files, and
-`main` is the command-line entry point.
+with the two-run rule, and `main` is the command-line entry point.
+scripts/source_status.py combines the runs from each place into the public table.
 
 The script isn't shipped with the package, and it uses only what
 `commoner-probe[all]` already installs.
@@ -42,16 +42,22 @@ from urllib.parse import urlparse
 
 from commoner_probe import reachability
 from commoner_probe.http_client import ChallengeDetected, make_session
+from commoner_probe.invariants import ControlFailed
 from commoner_probe.url_safety import is_safe_url
 
-FRESH, STALE, BROKEN, DOWN, UNREACHABLE, GEO_FENCED = (
-    "fresh", "stale", "broken", "down", "unreachable", "geo-fenced")
+FRESH, STALE, BROKEN, BLOCKED, DOWN, UNREACHABLE, GEO_FENCED = (
+    "fresh", "stale", "broken", "blocked", "down", "unreachable", "geo-fenced")
 HTTP_ERROR, NO_RESPONSE, CONTROL_FAILED = "http_error", "no_response", "control_failed"
 
 _REASON_MAX = 200
 _DOCUMENT_HEAD_BYTES = 2048
 _NO_DOCUMENT_STATUSES = frozenset({202, 204})
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# The source answered, and its answer is that this client may not have the data.
+_REFUSED_STATUSES = frozenset({401, 403, 451})
+_ROBOTS_REFUSAL = re.compile(r"^Disallowed by robots\.txt")
+# Pages that F5 and Cloudflare send in place of the document, with a 200.
+_BOT_FILTER_PAGE = re.compile(rb"/TSPD/|/cdn-cgi/challenge-platform/")
 _HTTP_MESSAGE = re.compile(r"^HTTP (\d{3})\b")
 # A TLS error whose text says the peer closed the connection mid-handshake is a
 # dropped connection, not a rejected certificate or protocol.
@@ -86,7 +92,7 @@ class Source:
 @dataclass
 class Observation:
     source_id: str
-    outcome: str  # FRESH | STALE | BROKEN | GEO_FENCED | HTTP_ERROR | NO_RESPONSE | CONTROL_FAILED
+    outcome: str  # FRESH | STALE | BROKEN | BLOCKED | GEO_FENCED | HTTP_ERROR | NO_RESPONSE | CONTROL_FAILED
     reason: str = ""
     newest: str = ""  # ISO date of the newest usable record date, or ""
     count: int | None = None
@@ -310,8 +316,19 @@ def _rejected_for_dns(url: str) -> bool:
     return is_safe_url(url)
 
 
+def _http_kind(status: int) -> str:
+    return BLOCKED if status in _REFUSED_STATUSES else HTTP_ERROR
+
+
 def classify_exception(exc: BaseException) -> tuple[str, int | None, str]:
-    """Return (kind, http_status, reason). kind is HTTP_ERROR, NO_RESPONSE or BROKEN."""
+    """Return (kind, http_status, reason).
+
+    kind is HTTP_ERROR, NO_RESPONSE, BLOCKED or BROKEN. BLOCKED means that the
+    source refused this client, so no change to the adapter can fix it."""
+    # A positive control wraps whatever its query raised. The cause says whether
+    # the source refused, went silent, or changed.
+    if isinstance(exc, ControlFailed) and exc.__cause__ is not None:
+        return classify_exception(exc.__cause__)
     try:
         import requests
     except ImportError:  # the checker still classifies urllib and stdlib errors
@@ -319,20 +336,22 @@ def classify_exception(exc: BaseException) -> tuple[str, int | None, str]:
 
     status = getattr(getattr(exc, "response", None), "status_code", None)
     if isinstance(status, int):
-        return HTTP_ERROR, status, f"HTTP {status}"
+        return _http_kind(status), status, f"HTTP {status}"
     if isinstance(exc, urllib.error.HTTPError):
-        return HTTP_ERROR, exc.code, f"HTTP {exc.code}"
-    # A challenge page is a RuntimeError whose text can mention a status. It's a
-    # 200 response that isn't data, so it's broken, never down.
+        return _http_kind(exc.code), exc.code, f"HTTP {exc.code}"
+    # A challenge is a RuntimeError whose text can mention a status, so it's
+    # tested before the status messages below.
     if isinstance(exc, ChallengeDetected):
-        return BROKEN, None, _describe(exc)
+        return BLOCKED, None, _describe(exc)
+    if isinstance(exc, PermissionError) and _ROBOTS_REFUSAL.match(str(exc)):
+        return BLOCKED, None, _describe(exc)
     if isinstance(exc, RuntimeError):
         # The retry wrapper raises "HTTP 503 <url>" and the stdlib session's
         # raise_for_status raises "HTTP 503 for <url>".
         match = _HTTP_MESSAGE.match(str(exc))
         if match:
             code = int(match.group(1))
-            return HTTP_ERROR, code, f"HTTP {code}"
+            return _http_kind(code), code, f"HTTP {code}"
         if _RETRY_AFTER_CAP.match(str(exc)):
             return HTTP_ERROR, None, _describe(exc)
     if isinstance(exc, ValueError):
@@ -544,8 +563,9 @@ def _fetch_and_check_document(source: Source, valid: list[dict], newest: str,
     with problem "" when the document is fine.
 
     A server error or no response is HTTP_ERROR or NO_RESPONSE, so the two-run
-    rule applies to it as it does to the record fetch. Every other failure (a
-    4xx status, a robots.txt refusal, a TLS failure, a wrong body) is BROKEN."""
+    rule applies to it as it does to the record fetch. A refusal (401, 403, 451,
+    robots.txt, a bot filter) is BLOCKED. Every other failure (another 4xx
+    status, a TLS failure, a wrong body) is BROKEN."""
     assert source.document is not None
     rec = valid[0]
     if source.record_date is not None:
@@ -566,12 +586,16 @@ def _fetch_and_check_document(source: Source, valid: list[dict], newest: str,
             kind = BROKEN
         return kind, code, reason
     if status >= 400:
-        kind = HTTP_ERROR if _transient_status(status) else BROKEN
+        kind = _http_kind(status)
+        if kind == HTTP_ERROR and not _transient_status(status):
+            kind = BROKEN
         return kind, status, f"HTTP {status}"
     if status in _NO_DOCUMENT_STATUSES or status >= 300:
         # A WAF challenge answers 202 with no document. A 3xx reaching here is
         # a redirect the client didn't follow.
         return BROKEN, status, f"HTTP {status}: no document served"
+    if _BOT_FILTER_PAGE.search(head):
+        return BLOCKED, None, "a bot filter answered, not the source"
     return BROKEN, None, _document_problem(source.document_kind, content_type or "", head)
 
 
@@ -698,7 +722,7 @@ def _print_progress(line: str) -> None:
 
 # -- Run-level resolution ---------------------------------------------------
 
-_STATUS_ORDER = (BROKEN, STALE, DOWN, UNREACHABLE, GEO_FENCED, FRESH)
+_STATUS_ORDER = (BROKEN, STALE, BLOCKED, DOWN, UNREACHABLE, GEO_FENCED, FRESH)
 _NO_RESPONSE_RATIO = 0.8
 _NO_RESPONSE_MIN_SOURCES = 5
 _FAILS_BEFORE_REPORTING = 2
@@ -747,7 +771,7 @@ def _previous_fail_kind(prev: Mapping) -> str | None:
 
 
 def resolve(observations: Mapping[str, Observation], *, committed: dict, state: dict,
-            registry_ids: Collection[str], today: date,
+            registry_ids: Collection[str], today: date, partial: bool = False,
             ) -> tuple[dict, dict, list[Transition], list[str]]:
     """Return (new_committed, new_state, transitions_vs_committed, pending_ids).
 
@@ -755,13 +779,17 @@ def resolve(observations: Mapping[str, Observation], *, committed: dict, state: 
     from the committed entry when it holds the new status, and otherwise from
     this run. A remembered reason gives way to this run's reason when its
     category changes (see _reason_category), so a source that stays stale with
-    a growing lag produces no diff. Neither input is modified."""
+    a growing lag produces no diff. Neither input is modified.
+
+    A *partial* check leaves `last_run` alone. That date says how old every entry
+    can be, and a partial check did not look at the others."""
     old_sources = committed["sources"]
     new_sources = {sid: dict(entry) for sid, entry in old_sources.items()
                    if sid in registry_ids}
     new_state = copy.deepcopy(state) if state else {}
     new_state["version"] = 1
-    new_state["last_run"] = today.isoformat()
+    if not partial:
+        new_state["last_run"] = today.isoformat()
     state_sources = new_state.setdefault("sources", {})
     pending: list[str] = []
 
@@ -786,7 +814,7 @@ def resolve(observations: Mapping[str, Observation], *, committed: dict, state: 
                 status, reason = candidate, obs.reason
             else:
                 status, reason = prev_status, None  # keep the previous status
-        else:  # FRESH, STALE or BROKEN
+        else:  # FRESH, STALE, BROKEN or BLOCKED
             status, reason, fail_count = obs.outcome, obs.reason, 0
 
         entry: dict = {}
@@ -915,37 +943,6 @@ def _table_order(by_id: Mapping[str, Source]) -> Callable[[tuple[str, dict]], tu
     return order
 
 
-def render_sources_md(committed: dict, sources: Sequence[Source]) -> str:
-    """Render SOURCES.md. The output is deterministic, with no timestamps."""
-    by_id = {s.id: s for s in sources}
-    order = _table_order(by_id)
-
-    lines = [
-        "<!-- Generated by scripts/check_sources.py. Don't edit this file. "
-        "To change the geo-fenced list, edit staleness/sources.json. -->",
-        "# Source freshness",
-        "",
-        "The weekly source freshness check writes this table. For what each status means, "
-        'see the "Source freshness" section of the README.',
-        "",
-        "| Source | Host | Status | Since | Reason |",
-        "|---|---|---|---|---|",
-    ]
-    for sid, entry in sorted(committed["sources"].items(), key=order):
-        source = by_id.get(sid)
-        lines.append(
-            f"| {_cell(source.label if source else sid)} | {_cell(source.host if source else '')} "
-            f"| `{_cell(entry.get('status', ''))}` | {_cell(entry.get('since', ''))} "
-            f"| {_cell(entry.get('reason', ''))} |")
-    if committed["geo_fenced"]:
-        lines += ["", "## Geo-fenced hosts", "", "| Host | Note | Last verified |", "|---|---|---|"]
-        for host, value in sorted(committed["geo_fenced"].items()):
-            info = _geo_info(value)
-            lines.append(
-                f"| {_cell(host)} | {_cell(info.get('note', ''))} | {_cell(info.get('verified', ''))} |")
-    return "\n".join(lines) + "\n"
-
-
 def render_summary(observations: Mapping[str, Observation], pending: Sequence[str],
                    state: dict) -> str:
     """Render the per-source detail for the job summary. It's never committed."""
@@ -972,7 +969,7 @@ def render_summary(observations: Mapping[str, Observation], pending: Sequence[st
     return "\n".join(lines) + "\n"
 
 
-def render_pr_body(transitions: Sequence[Transition]) -> str:
+def render_changes(transitions: Sequence[Transition]) -> str:
     lines = ["## Status changes", ""]
     if not transitions:
         lines.append("No source changed status.")
@@ -981,11 +978,6 @@ def render_pr_body(transitions: Sequence[Transition]) -> str:
         new = t.new if t.new is not None else "(removed)"
         detail = f" ({_cell(t.reason)})" if t.reason and t.new is not None else ""
         lines.append(f"- `{t.source_id}`: {old} → {new}{detail}")
-    lines += [
-        "",
-        "`SOURCES.md` has the full table. Geo-fenced and unreachable hosts need manual "
-        "verification.",
-    ]
     return "\n".join(lines) + "\n"
 
 
@@ -1038,6 +1030,16 @@ def _geo_info(value: object) -> dict:
     return {}
 
 
+_IP_ADDRESS = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+
+
+def _public(reason: str) -> str:
+    """*reason* without this computer's home folder or any IP address.
+
+    The result is published, and a site can name its caller's address in a refusal."""
+    return _IP_ADDRESS.sub("(IP address)", (reason or "").replace(str(Path.home()), "~"))
+
+
 def _manual_reason(committed: dict, host: str) -> str:
     verified = _geo_info(committed["geo_fenced"].get(host)).get("verified") or "unknown"
     return f"verify by hand (last verified {verified})"
@@ -1050,10 +1052,7 @@ def main(argv: Sequence[str] | None = None, *, registry: Sequence[Source] | None
     parser = _Parser(description="Check that each data source still returns current data.")
     parser.add_argument("--state", type=Path, default=Path("state.json"))
     parser.add_argument("--sources-json", type=Path, default=Path("staleness/sources.json"))
-    parser.add_argument("--sources-md", type=Path, default=Path("SOURCES.md"))
     parser.add_argument("--summary", type=Path)
-    parser.add_argument("--pr-body", type=Path)
-    parser.add_argument("--github-output", type=Path)
     parser.add_argument("--only", action="append", metavar="ID")
     parser.add_argument("--today", type=_iso_date, default=None)
     args = parser.parse_args(argv)
@@ -1085,6 +1084,7 @@ def main(argv: Sequence[str] | None = None, *, registry: Sequence[Source] | None
     for sid, obs in observations.items():
         if obs.outcome == GEO_FENCED:
             obs.reason = _manual_reason(committed, hosts[sid])
+        obs.reason = _public(obs.reason)
 
     inconclusive = inconclusive_reason(observations)
     if inconclusive:
@@ -1095,18 +1095,12 @@ def main(argv: Sequence[str] | None = None, *, registry: Sequence[Source] | None
 
     new_committed, new_state, transitions, pending = resolve(
         observations, committed=committed, state=state,
-        registry_ids={s.id for s in registry}, today=today)
+        registry_ids={s.id for s in registry}, today=today, partial=bool(args.only))
     _write_if_changed(args.sources_json, render_committed(new_committed))
-    _write_if_changed(args.sources_md, render_sources_md(new_committed, registry))
     _write_if_changed(args.state, json.dumps(new_state, indent=2, sort_keys=True) + "\n")
     if args.summary:
-        _write_if_changed(args.summary, render_summary(observations, pending, new_state))
-    if args.pr_body:
-        _write_if_changed(args.pr_body, render_pr_body(transitions))
-    if args.github_output:
-        args.github_output.parent.mkdir(parents=True, exist_ok=True)
-        with args.github_output.open("a", encoding="utf-8") as out:
-            out.write(f"changes={len(transitions)}\n")
+        _write_if_changed(args.summary, render_changes(transitions) + "\n"
+                          + render_summary(observations, pending, new_state))
     return 0
 
 

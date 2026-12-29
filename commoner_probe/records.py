@@ -207,6 +207,7 @@ class ManifestDpeCsrRecord:
     timestamp_utc: str
     probed_at: str
     sha256: str | None = None
+    error: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ManifestDpeCsrRecord":
@@ -520,6 +521,7 @@ class ManifestMinesDmftRecord:
     source_last_modified: str | None = None
     source_last_modified_raw: str | None = None
     sha256: str | None = None
+    error: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ManifestMinesDmftRecord":
@@ -614,6 +616,8 @@ class ManifestBudgetRecord:
     source_last_modified_raw: str | None = None
     sha256: str | None = None
     http_status: int | None = None
+    wayback_url: str | None = None
+    wayback_timestamp: str | None = None
     error: str | None = None
 
     @classmethod
@@ -732,6 +736,10 @@ class ManifestAcademicJobRecord:
     #: `not_examined`. Defaults to None, because rows written before this field
     #: existed carry no value and the schema does not require one.
     closing_date_status: str | None = None
+    #: Another institution that the advertisement names, and what a null means:
+    #: `differs`, `host`, `unresolved` or `not_examined`. No claim about the employer.
+    named_institution_id: str | None = None
+    named_institution_status: str | None = None
     info_url: str | None = None
     apply_url: str | None = None
     publications_required: str | None = None
@@ -780,6 +788,121 @@ class ManifestFloorDebateRecord:
 
     @classmethod
     def from_dict(cls, d: dict) -> "ManifestFloorDebateRecord":
+        return _from_dict(cls, d)
+
+
+@dataclass
+class ManifestGovtAssuranceRecord:
+    """One promise made in Parliament (kind='govt_assurance')."""
+
+    key: str
+    run_id: str
+    kind: str
+    record_type: str
+    source: str
+    house: str
+    session: int
+    assurance_no: str
+    digest: str
+    probed_at: str
+    loksabha: int | None = None
+    category: str | None = None
+    qtype: str | None = None
+    qno: str | None = None
+    question_key: str | None = None
+    promise_date: str | None = None
+    ministry: str | None = None
+    department: str | None = None
+    member: str | None = None
+    subject: str | None = None
+    text: str | None = None
+    recorded_status: str | None = None
+    status_as_published: str | None = None
+    implementation_record_no: str | None = None
+    extensions: int | None = None
+    extended_to: str | None = None
+    remarks: str | None = None
+    documents: list = field(default_factory=list)
+    error: str | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ManifestGovtAssuranceRecord":
+        return _from_dict(cls, d)
+
+
+@dataclass
+class ManifestCensusHandbookRecord:
+    """A district or a book of the District Handbook Archive.
+
+    ``kind`` is 'census_handbook_district' or 'census_handbook_book'. The fields after
+    ``checked_at`` belong to one of the two, and are None on the other.
+    """
+
+    key: str
+    kind: str
+    record_type: str
+    source: str
+    source_url: str
+    census_year: int
+    state: str
+    district_id: str
+    district: str
+    checked_at: str
+    note: str | None = None
+    enumerated: bool | None = None
+    coverage: str | None = None
+    file_ids: list | None = None
+    missing: list | None = None
+    orgi_studies: list | None = None
+    file_id: str | None = None
+    label: str | None = None
+    cover_name: str | None = None
+    also_covers: list | None = None
+    url: str | None = None
+    expected_bytes: int | None = None
+    expected_sha256: str | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ManifestCensusHandbookRecord":
+        return _from_dict(cls, d)
+
+
+@dataclass
+class ManifestMinistrySeriesRecord:
+    """One series that a ministry publishes (kind='ministry_series')."""
+
+    key: str
+    kind: str
+    record_type: str
+    source: str
+    ministry_code: str
+    ministry_name: str
+    surface: str
+    url: str
+    found_in: str
+    access: str
+    wayback_status: str
+    checked_at: str
+    metric: str | None = None
+    unit: str | None = None
+    levels: list | None = None
+    periods: list | None = None
+    table_heading: str | None = None
+    value_shown: str | None = None
+    updated: str | None = None
+    http_status: int | None = None
+    error: str | None = None
+    vantage: str | None = None
+    wayback_first: str | None = None
+    wayback_latest: str | None = None
+    wayback_error: str | None = None
+    linked: bool | None = None
+    listed_on: str | None = None
+    path: str | None = None
+    sha256: str | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ManifestMinistrySeriesRecord":
         return _from_dict(cls, d)
 
 
@@ -837,7 +960,7 @@ class ManifestBillRecord:
 @dataclass
 class ManifestIndiaCodeRecord:
     """One India Code state Act / amendment / rule / notification instrument
-    (kind='indiacode_instrument', indiacode.nic.in)."""
+    (kind='indiacode_instrument')."""
 
     key: str
     kind: str
@@ -848,6 +971,7 @@ class ManifestIndiaCodeRecord:
     probed_at: str
     state_handle: str | None = None
     act_handle: str | None = None
+    item_handle: str | None = None
     act_id: str | None = None
     act_no: str | None = None
     act_year: str | None = None
@@ -857,6 +981,7 @@ class ManifestIndiaCodeRecord:
     location: str | None = None
     instrument_type: str | None = None
     is_amendment: bool | None = None
+    repealed: bool | None = None
     instrument_date: str | None = None
     description: str | None = None
     description_hi: str | None = None
@@ -865,6 +990,7 @@ class ManifestIndiaCodeRecord:
     filename: str | None = None
     source_url: str | None = None
     dest: str | None = None
+    source_md5: str | None = None
     sha256: str | None = None
     error: str | None = None
 
@@ -1023,9 +1149,36 @@ class ManifestLegacyDspaceRecord:
     collection: str | None = None
     bitstream_paths: list = field(default_factory=list)
     downloads: list = field(default_factory=list)
+    error: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "ManifestLegacyDspaceRecord":
+        return _from_dict(cls, d)
+
+
+@dataclass
+class ManifestDspaceRestRecord:
+    """One item of a DSpace 7 or later repository, from manifest.jsonl."""
+
+    key: str
+    kind: str
+    record_type: str
+    source: str
+    portal_name: str
+    handle: str
+    uuid: str
+    status: str
+    probed_at: str
+    title: str | None = None
+    issue_date: str | None = None
+    type: str | None = None
+    metadata: dict = field(default_factory=dict)
+    files: list = field(default_factory=list)
+    downloads: list = field(default_factory=list)
+    error: str | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ManifestDspaceRestRecord":
         return _from_dict(cls, d)
 
 
@@ -1611,7 +1764,11 @@ __all__ = [
     "ManifestAttendanceRecord",
     "ManifestMynetaRecord",
     "ManifestPrsMpTrackRecord",
+    "ManifestDspaceRestRecord",
+    "ManifestCensusHandbookRecord",
+    "ManifestGovtAssuranceRecord",
     "ManifestLegacyDspaceRecord",
+    "ManifestMinistrySeriesRecord",
     "ManifestKohaItemRecord",
     "ManifestKohaBiblioRecord",
     "ManifestMospiRecord",

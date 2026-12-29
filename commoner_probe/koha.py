@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .checkpoint import checkpointed_run, load_checkpoint
-from .http_client import make_session
+from .http_client import _uncached, make_session
 
 _PORTAL_RE = re.compile(r"^[a-z0-9-]+$")
 
@@ -45,6 +45,7 @@ class KohaRunResult:
     items_added: int = 0
     biblios_added: int = 0
     truncated: bool = False
+    marc_skipped: bool = False
     dry_run: bool = False
 
     @property
@@ -63,6 +64,8 @@ class KohaRunResult:
         ]
         if self.truncated:
             parts.append("TRUNCATED by --max-records")
+        if self.marc_skipped:
+            parts.append("SKIPPED --marc: held-item enumeration is partial")
         if self.total_changed:
             parts.append(
                 "held-item total changed "
@@ -108,7 +111,9 @@ class KohaProbe:
         self.emit_callback = emit
         self.manifest = self.out_dir / "manifest.jsonl"
         self.run_log = self.out_dir / "probe.log"
-        self.items_checkpoint = self.out_dir / f"_checkpoint_koha_{portal_name}_items.jsonl"
+        self.items_checkpoint = (
+            self.out_dir / f"_checkpoint_koha_{portal_name}_items_pp{self.per_page}.jsonl"
+        )
         self.marc_checkpoint = self.out_dir / f"_checkpoint_koha_{portal_name}_marc.jsonl"
 
     def _log(self, message: str, *, persist: bool = True) -> None:
@@ -125,11 +130,12 @@ class KohaProbe:
 
     def _fetch_page(self, page: int) -> tuple[list[dict[str, Any]], int, str]:
         url = self._page_url(page)
-        response = self.session.get(
-            url,
-            timeout=120,
-            headers={"x-koha-embed": ",".join(self.embeds)},
-        )
+        with _uncached(self.session):  # the total must be the one that the source states now
+            response = self.session.get(
+                url,
+                timeout=120,
+                headers={"x-koha-embed": ",".join(self.embeds)},
+            )
         response.raise_for_status()
         rows = _response_json(response)
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
@@ -231,40 +237,140 @@ class KohaProbe:
 
     def _existing_page_state(
         self, item_rows: Iterable[dict[str, Any]]
-    ) -> tuple[set[str], dict[int, set[str]], dict[int, int]]:
+    ) -> tuple[set[str], dict[int, int]]:
+        """Return every stored item key, and the live total that each page reported.
+
+        The total counts the whole portal, so it does not depend on the page size.
+        A row that a different page size stored still gives a valid safety bound.
+        """
         seen: set[str] = set()
-        page_keys: dict[int, set[str]] = {}
         page_totals: dict[int, int] = {}
         for row in item_rows:
             key = row.get("key")
             page = row.get("page")
             if isinstance(key, str):
                 seen.add(key)
-            if isinstance(key, str) and isinstance(page, int):
-                page_keys.setdefault(page, set()).add(key)
-                if isinstance(row.get("source_total_count"), int):
-                    page_totals[page] = row["source_total_count"]
-        return seen, page_keys, page_totals
+            if not isinstance(key, str) or not isinstance(page, int):
+                continue
+            if isinstance(row.get("source_total_count"), int):
+                page_totals[page] = row["source_total_count"]
+        return seen, page_totals
 
-    def _enumerate_items(self, result: KohaRunResult, *, max_records: int | None) -> None:
-        seen, page_keys, page_totals = self._existing_page_state(
-            self._manifest_rows("koha_item")
+    def _finished_pages(self) -> dict[int, int]:
+        """Return each finished page, and the row count that the source returned.
+
+        The checkpoint holds the row count, because a page can return rows that are
+        already on disk. A key count from the manifest cannot tell a short page from
+        a page whose rows an earlier page size already stored.
+        """
+        finished: dict[int, int] = {}
+        for unit in load_checkpoint(self.items_checkpoint).done:
+            if not isinstance(unit, dict):
+                continue
+            page = unit.get("page")
+            rows = unit.get("rows")
+            if isinstance(page, int) and isinstance(rows, int):
+                finished[page] = rows
+        return finished
+
+    def _terminal_page(self, finished: dict[int, int]) -> int | None:
+        """Return the first finished page that the source returned short."""
+        short_pages = [page for page, rows in finished.items() if rows < self.per_page]
+        return min(short_pages) if short_pages else None
+
+    def _enumeration_is_complete(self) -> bool:
+        """Report whether the finished pages reach the short page without a gap."""
+        finished = self._finished_pages()
+        terminal_page = self._terminal_page(finished)
+        if terminal_page is None:
+            return False
+        return set(finished).issuperset(range(1, terminal_page + 1))
+
+    def _held_item_count(self) -> int:
+        """Count the distinct held items that this portal has on disk."""
+        return len({
+            row["key"] for row in self._manifest_rows("koha_item")
+            if isinstance(row.get("key"), str)
+        })
+
+    def _source_total(self, result: KohaRunResult) -> int | None:
+        """Ask the source how many held items it holds now."""
+        try:
+            _, total, _ = self._fetch_page(1)
+        except Exception as exc:  # noqa: BLE001 - a failed count check must not erase the run
+            reason = f"{type(exc).__name__}: {exc}"[:300]
+            result.failed_units.append(("page:1", reason))
+            self._log(f"held-item count check failed: {reason}. The page remains retryable.")
+            return None
+        return total
+
+    def _marc_is_safe(self, result: KohaRunResult, live_total: int | None) -> bool:
+        """Report whether the held items on disk cover the total that the source reports.
+
+        The source weeds items, so the disk can hold more than the source reports.
+        Fewer on disk than the source reports means the walk missed a page.
+        The check compares two counts, so it cannot see a weeded item that pays for
+        a missed one. Both counts stay equal in that pair.
+        """
+        if not self._enumeration_is_complete():
+            return False
+        if result.truncated or result.failed_units or result.total_changed:
+            return False
+        if live_total is None:
+            return False
+        on_disk = self._held_item_count()
+        if on_disk >= live_total:
+            return True
+        self._log(
+            f"held items on disk: {on_disk}. Live held-item total: {live_total}. "
+            "The held-item enumeration is partial."
         )
-        checkpoint = load_checkpoint(self.items_checkpoint)
-        done_pages = {page for page in checkpoint.done if isinstance(page, int)}
-        terminal_pages = [
-            page for page in done_pages if len(page_keys.get(page, set())) < self.per_page
-        ]
-        terminal_page = min(terminal_pages) if terminal_pages else None
-        if 1 in page_totals:
-            result.held_items_total_first = page_totals[1]
-            result.derived_pages = math.ceil(page_totals[1] / self.per_page)
-        if terminal_page is not None and terminal_page in page_totals:
-            result.held_items_total_last = page_totals[terminal_page]
+        return False
+
+    def _log_other_page_sizes(self) -> None:
+        """Name any held-item checkpoint that a run at a different page size wrote."""
+        pattern = f"_checkpoint_koha_{self.portal_name}_items_pp*.jsonl"
+        others = sorted(
+            path.name
+            for path in self.out_dir.glob(pattern)
+            if path.name != self.items_checkpoint.name
+        )
+        if not others:
+            return
+        self._log(
+            f"A held-item checkpoint from a different page size is present: {', '.join(others)}. "
+            "This run walks from page 1 again and skips the held items already on disk."
+        )
+
+    def _enumerate_items(
+        self,
+        result: KohaRunResult,
+        *,
+        max_records: int | None,
+        rewalk: bool = False,
+    ) -> int | None:
+        """Walk the held-item pages, and return the last total that the source reported."""
+        self._log_other_page_sizes()
+        seen, page_totals = self._existing_page_state(self._manifest_rows("koha_item"))
+        finished = self._finished_pages()
+        terminal_page = self._terminal_page(finished)
+        if rewalk and terminal_page is not None:
+            self._log(
+                "The source holds more items than the disk holds. "
+                "A new item can sort before any page, so this run walks again from page 1."
+            )
+            finished = {}
+            terminal_page = None
+        live_total: int | None = None
+        # A stored total belongs to the run that wrote it. This run reports only the
+        # totals it observes, so that a count change means a change during this walk.
+        stored_total = page_totals.get(1)
+        if stored_total is not None:
+            result.derived_pages = math.ceil(stored_total / self.per_page)
 
         safety_page = (
-            math.ceil(result.held_items_total_first / self.per_page) + 1
-            if result.held_items_total_first is not None
+            math.ceil(stored_total / self.per_page) + 1
+            if stored_total is not None
             else None
         )
         page = 1
@@ -274,11 +380,12 @@ class KohaProbe:
             log=lambda message: self._log(message),
         ) as run:
             while terminal_page is None or page <= terminal_page:
-                if page in run.done:
+                if page in finished:
                     page += 1
                     continue
                 try:
                     rows, total, source_url = self._fetch_page(page)
+                    live_total = total
                     if result.held_items_total_first is None:
                         result.held_items_total_first = total
                         result.derived_pages = math.ceil(total / self.per_page)
@@ -310,12 +417,11 @@ class KohaProbe:
                 self._emit_records(result, selected)
                 result.items_added += len(selected)
                 seen.update(record["key"] for record in selected)
-                page_keys.setdefault(page, set()).update(record["key"] for record in selected)
                 page_totals[page] = total
 
                 page_complete = len(selected) == len(candidates)
                 if page_complete:
-                    run.mark(page)
+                    run.mark({"page": page, "rows": len(rows)})
                     if len(rows) < self.per_page:
                         terminal_page = page
                         result.held_items_total_last = total
@@ -334,6 +440,7 @@ class KohaProbe:
                     result.failed_units.append(("pagination", reason))
                     self._log(f"PARTIAL: {reason}.")
                     break
+        return live_total
 
     def _deepen_marc(self, result: KohaRunResult) -> None:
         holdings: Counter[int] = Counter()
@@ -414,12 +521,25 @@ class KohaProbe:
             return self._dry_run()
 
         result = KohaRunResult()
-        has_existing_items = next(self._manifest_rows("koha_item"), None) is not None
-        if marc and has_existing_items:
-            self._log("MARC-only upgrade over existing held items. Enumeration is unchanged.")
+        live_total: int | None = None
+        if marc and self._enumeration_is_complete():
+            live_total = self._source_total(result)
+        if live_total is not None and live_total <= self._held_item_count():
+            self._log("MARC-only upgrade. The disk holds every item that the source counts.")
         else:
-            self._enumerate_items(result, max_records=max_records)
-        if marc:
+            live_total = self._enumerate_items(
+                result,
+                max_records=max_records,
+                rewalk=live_total is not None,
+            )
+        if marc and self._marc_is_safe(result, live_total):
             self._deepen_marc(result)
+        elif marc:
+            result.marc_skipped = True
+            self._log(
+                "SKIPPED --marc: held-item enumeration is partial. "
+                "A holdings count from a partial corpus is permanent and wrong. "
+                "Complete the enumeration, then run --marc again."
+            )
         self._log(result.report)
         return result

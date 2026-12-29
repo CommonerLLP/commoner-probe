@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/CommonerLLP/commoner-probe/schemas/v1/manifest_indiacode.json",
   "title": "manifest.jsonl — India Code state Act / amendment / rule / notification",
-  "description": "One India Code (indiacode.nic.in) state statutory-instrument record: the Act itself, or one amendment/rule/regulation/notification/order/circular/ordinance/statute row found on that Act's handle page.",
+  "description": "One India Code state statutory-instrument record: one file of an Act, or of a rule, notification or other instrument made under it. Records from before the site moved carry source indiacode.nic.in.",
   "type": "object",
   "required": [
     "key",
@@ -28,7 +28,7 @@
     },
     "source": {
       "type": "string",
-      "const": "indiacode.nic.in"
+      "enum": ["indiacode.gov.in", "indiacode.nic.in"]
     },
     "state": {
       "type": "string"
@@ -38,6 +38,10 @@
     },
     "act_handle": {
       "type": ["string", "null"]
+    },
+    "item_handle": {
+      "type": ["string", "null"],
+      "description": "Handle of the instrument itself. act_handle is the handle of its Act."
     },
     "act_id": {
       "type": ["string", "null"]
@@ -64,10 +68,14 @@
       "type": ["string", "null"],
       "enum": [
         "act", "rule", "regulation", "notification", "order",
-        "circular", "ordinance", "statute", null
+        "circular", "ordinance", "statute", "act_amendment",
+        "schedule", "schedule_order", "appendix", "annexure", "form", null
       ]
     },
     "is_amendment": {
+      "type": ["boolean", "null"]
+    },
+    "repealed": {
       "type": ["boolean", "null"]
     },
     "instrument_date": {
@@ -103,6 +111,10 @@
         "no_pdf_found", "fetch_error", "unknown_state",
         "absent", "principal_present", "amendment_only"
       ]
+    },
+    "source_md5": {
+      "type": ["string", "null"],
+      "description": "The site's checksum of the stored file. The site changes some PDFs as it sends them, so it need not match the saved bytes."
     },
     "sha256": {
       "type": ["string", "null"],

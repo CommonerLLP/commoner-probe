@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 
 import pytest
 
 from commoner_probe.go_issue_register import (
     AP_GOIR,
+    EXEMPT_HOST_DELAY_SEC,
     ControlRequired,
     GoIssueRegister,
     GoQuery,
@@ -30,6 +32,7 @@ from commoner_probe.go_issue_register import (
     result_rows,
     search_fields,
 )
+from commoner_probe.http_client import USER_AGENT
 from commoner_probe.invariants import ControlFailed
 
 SEARCH_PAGE = """
@@ -485,3 +488,53 @@ class TestACustomControlMustBeAWholeRecord:
         with pytest.raises(SystemExit) as excinfo:
             go_register_cmd(args)
         assert "control-date" in str(excinfo.value)
+
+
+class _PolicySession(_Session):
+    """Records the robots policy of each request."""
+
+    def __init__(self, **pages):
+        super().__init__(**pages)
+        self.asked = []
+
+    def get(self, url, *, respect_robots=True, **kwargs):
+        self.asked.append((url, respect_robots))
+        return super().get(url, **kwargs)
+
+    def post(self, url, *, respect_robots=True, **kwargs):
+        self.asked.append((url, respect_robots))
+        return super().post(url, **kwargs)
+
+
+@pytest.mark.parametrize("url, respected", [
+    ("https://goir.ap.gov.in/", False),
+    ("https://goir.telangana.gov.in/", True),
+    ("https://goir.ap.gov.in.example.com/", True),
+])
+def test_only_the_named_host_is_exempt_from_robots(url, respected):
+    session = _PolicySession(gets=[_Resp(text="page")])
+    reachable(url, session=session)
+    assert session.asked == [(url, respected)]
+
+
+def test_a_search_and_a_document_use_the_exception():
+    session = _PolicySession(gets=[_Resp(text=SEARCH_PAGE), _Resp(content=b"%PDF-1.4")],
+                             posts=[_Resp(text=RESULT_PAGE)])
+    register = GoIssueRegister(session=session)
+    register.run_control()
+    register.document("1", "E")
+    assert [respected for _, respected in session.asked] == [False, False, False]
+
+
+def test_a_form_that_posts_to_another_host_keeps_the_robots_check():
+    page = re.sub(r'action="[^"]*"', 'action="https://elsewhere.example/s"', SEARCH_PAGE, count=1)
+    session = _PolicySession(gets=[_Resp(text=page)], posts=[_Resp(text=RESULT_PAGE)])
+    GoIssueRegister(session=session).run_control()
+    assert session.asked == [("https://goir.ap.gov.in/", False),
+                             ("https://elsewhere.example/s", True)]
+
+
+def test_the_exempt_host_is_paced_and_keeps_the_real_name():
+    session = GoIssueRegister()._session
+    assert session.rate_limit_sec == EXEMPT_HOST_DELAY_SEC >= 5
+    assert session.headers["User-Agent"] == USER_AGENT

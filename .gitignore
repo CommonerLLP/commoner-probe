@@ -41,3 +41,7 @@ PI.md
 
 # Beads / Dolt files (added by bd init)
 .beads/proxieddb/
+
+# A local run of scripts/check_sources.py
+/staleness/
+/state.json

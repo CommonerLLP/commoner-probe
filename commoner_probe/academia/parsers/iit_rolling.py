@@ -28,6 +28,7 @@ from ..pdf_text import (
     find_general_eligibility,
     find_publications,
     find_reservation_note,
+    find_rolling,
     split_into_units,
     split_into_units_flow,
 )
@@ -379,6 +380,11 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Any = None) -> list[dict]:
     reservation_note = find_reservation_note(areas_text)
     general_eligibility = find_general_eligibility(areas_text)
     closing = _try_parse_html_deadline(html) or _parse_pdf_deadline(areas_text)
+    if closing:
+        closing_status = "read"
+    else:
+        page_text = re.sub(r"<[^>]+>", " ", html)
+        closing_status = "rolling" if find_rolling(page_text) or find_rolling(areas_text) else "not_found"
     adno_m = re.search(
         r"Advertisement No\.?\s*([A-Z0-9./\-]+)|Rolling Advertisement No\.?\s*([A-Z0-9./\-]+)",
         html + "\n" + areas_text, re.I,
@@ -401,6 +407,7 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Any = None) -> list[dict]:
             contract_status="TenureTrack",
             category_breakdown=category_breakdown_dict or None,
             closing_date=closing,
+            closing_date_status=closing_status,
             parse_confidence=0.7,
             raw_text_excerpt=excerpt,
             apply_url=hints["apply_url"],

@@ -19,7 +19,7 @@ from commoner_probe.go_issue_register import GoIssueRegister, GoRow
 from commoner_probe.statute_dspace import IndiaCodeProbe
 from tests.conftest import load_script
 from tests.test_cag import ACCOUNTS_HTML, GJ
-from tests.test_indiacode import ACT_DETAIL_HTML, BROWSE_PAGE_HTML
+from tests.test_indiacode import FakeSite
 
 cs = load_script("check_sources")
 
@@ -122,15 +122,17 @@ def test_neva_depth_blanks_zero_counts(monkeypatch):
 # -- India Code ---------------------------------------------------------------
 
 
-def _indiacode_get(self, path):
-    if "/browse" in path:
-        return BROWSE_PAGE_HTML
-    assert path == "/handle/123456789/14547"
-    return ACT_DETAIL_HTML
+@pytest.fixture
+def indiacode_site(monkeypatch, tmp_path):
+    probe = IndiaCodeProbe(tmp_path, sleep=0)
+    probe.session = FakeSite()
+    state_legal._indiacode_act.cache_clear()
+    monkeypatch.setattr(state_legal, "_indiacode_probe", lambda: probe)
+    yield
+    state_legal._indiacode_act.cache_clear()
 
 
-def test_indiacode_sentinel_is_the_act_record(monkeypatch):
-    monkeypatch.setattr(IndiaCodeProbe, "_get", _indiacode_get)
+def test_indiacode_sentinel_is_the_act_record(indiacode_site):
     sentinel = state_legal._indiacode_sentinel()
     assert sentinel["instrument_type"] == "act"
     assert "Public Libraries" in sentinel["short_title"]
@@ -138,8 +140,7 @@ def test_indiacode_sentinel_is_the_act_record(monkeypatch):
     assert rule.title_of(sentinel) == sentinel["short_title"]
 
 
-def test_indiacode_records_carry_the_required_fields_and_total(monkeypatch):
-    monkeypatch.setattr(IndiaCodeProbe, "_get", _indiacode_get)
+def test_indiacode_records_carry_the_required_fields_and_total(indiacode_site):
     source = BY_ID["indiacode"]
     records = source.fetch()
     assert any(all(r.get(f) not in (None, "") for f in source.required) for r in records)

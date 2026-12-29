@@ -24,17 +24,29 @@ acquisition path deliberately avoids.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
-from commoner_probe.http_client import TOOL_VERSION
+from commoner_probe.base import append_jsonl
+from commoner_probe.http_client import (
+    TOOL_VERSION,
+    ChallengeDetected,
+    get_capped,
+    is_web_page,
+    make_session,
+    refuse_web_page,
+)
+from commoner_probe.wayback import IndexUnavailable, iter_captures
+from commoner_probe.wayback_recover import raw_replay_url, verify_pdf
 
 # indiabudget.gov.in's WAF returns 403 for any User-Agent containing a URL
 # scheme (e.g. the standard probe USER_AGENT's "+https://..."). A short,
@@ -59,6 +71,9 @@ UNION_BUDGET_YEARS: tuple[tuple[str, str], ...] = (
     ("2021-22", "https://www.indiabudget.gov.in/budget2021-22/doc/eb/sbe{demand}.xls"),
     ("2020-21", "https://www.indiabudget.gov.in/budget2020-21/doc/eb/sbe{demand}.xlsx"),
 )
+
+# The Internet Archive refuses clients that ask faster than this.
+ARCHIVE_DELAY_SEC = 4.0
 
 RBI_STATE_FINANCES_URL = (
     "https://www.rbi.org.in/scripts/AnnualPublications.aspx"
@@ -222,6 +237,16 @@ def normalize_sources(sources: list[str]) -> list[str]:
     return out
 
 
+def _is_whole(body: bytes, suffix: str) -> bool:
+    """True when *body* is a complete file of the kind that *suffix* names."""
+    if suffix == ".pdf":
+        return verify_pdf(body)
+    if suffix == ".xlsx":
+        # A zip keeps its index at the end, so a file cut short has none.
+        return zipfile.is_zipfile(io.BytesIO(body))
+    return bool(body) and not is_web_page(body)
+
+
 class BudgetProbe:
     """Acquire Union Budget + RBI State-Finances source files with provenance."""
 
@@ -240,6 +265,7 @@ class BudgetProbe:
         self.rbi_url = rbi_url
         self.user_agent = user_agent
         self.manifest = out_dir / "manifest.jsonl"
+        self._archive = make_session(rate_limit_sec=ARCHIVE_DELAY_SEC)
 
     def _build_opener(self) -> urllib.request.OpenerDirector:
         return urllib.request.build_opener()
@@ -310,9 +336,11 @@ class BudgetProbe:
         if dry_run:
             return record
 
-        if dest.exists() and dest.stat().st_size > 0:
+        if (dest.exists() and dest.stat().st_size > 0
+                and not is_web_page(dest.read_bytes())):
             record["status"] = "skipped_exists"
             record["sha256"] = hashlib.sha256(dest.read_bytes()).hexdigest()
+            record.update(self._archive_fields(record["key"], record["sha256"]))
             return record
 
         req = urllib.request.Request(endpoint.url, headers={"User-Agent": self.user_agent})
@@ -331,6 +359,14 @@ class BudgetProbe:
             record["status"] = "error"
             record["error"] = str(exc)
             return record
+        try:
+            refuse_web_page(body, endpoint.url)
+        except ChallengeDetected as exc:
+            return self._from_archive(record, dest, refusal=str(exc))
+        except ValueError as exc:
+            record["status"] = "error"
+            record["error"] = str(exc)
+            return record
 
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(body)
@@ -345,19 +381,63 @@ class BudgetProbe:
             time.sleep(self.sleep)
         return record
 
+    def _from_archive(self, record: dict, dest: Path, *, refusal: str) -> dict:
+        """Take the file from the Internet Archive when a bot filter refuses it.
+
+        ``url`` stays the publisher's address. ``wayback_url`` names the capture
+        that the bytes came from, so a citation can say so.
+        """
+        record["status"] = "error"
+        try:
+            captures = [c for c in iter_captures(record["url"], only_ok=True, session=self._archive)
+                        if "html" not in (c.get("mimetype") or "")]
+        except IndexUnavailable as exc:
+            record["error"] = f"{refusal}. {exc}"
+            return record
+        for capture in reversed(captures):
+            try:
+                body = get_capped(
+                    self._archive, raw_replay_url(capture["timestamp"], capture["original"]),
+                    timeout=120)
+            except Exception as exc:  # noqa: BLE001 - an older capture may still serve
+                refusal = f"{refusal}. {type(exc).__name__}: {exc}"
+                continue
+            if not _is_whole(body, dest.suffix.lower()):
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(body)
+            record.update(
+                status="downloaded", sha256=hashlib.sha256(body).hexdigest(),
+                wayback_url=capture["snapshot_url"], wayback_timestamp=capture["timestamp"])
+            return record
+        record["error"] = f"{refusal}. The Internet Archive gave no whole copy of this file"
+        return record
+
+    def _archive_fields(self, key: str, sha256: str) -> dict:
+        """The archive fields an earlier run recorded for these same bytes."""
+        if not self.manifest.exists():
+            return {}
+        for line in reversed(self.manifest.read_text(encoding="utf-8").splitlines()):
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:  # a blank line, or one that a stopped run cut short
+                continue
+            if row.get("key") == key and row.get("sha256") == sha256:
+                return {k: row[k] for k in ("wayback_url", "wayback_timestamp") if k in row}
+        return {}
+
     def append_manifest(self, record: dict) -> None:
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        with self.manifest.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        append_jsonl(self.manifest, record)
 
     def probe_sources(self, sources: list[str], *, dry_run: bool = False) -> list[dict]:
         opener = self._build_opener()
         endpoints = self.endpoints_for(sources, opener)
-        records = [
-            self.download_endpoint(opener, endpoint, dry_run=dry_run)
-            for endpoint in endpoints
-        ]
-        if not dry_run:
-            for record in records:
+        records = []
+        for endpoint in endpoints:
+            record = self.download_endpoint(opener, endpoint, dry_run=dry_run)
+            # Written at once, so a stop midway keeps what is already saved.
+            if not dry_run:
                 self.append_manifest(record)
+            records.append(record)
         return records

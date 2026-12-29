@@ -85,33 +85,21 @@ commoner-probe state-assembly-probe --out data/neva-coverage.jsonl
 
 ## India Code — state Acts, amendments, rules, notifications
 
-`commoner-probe indiacode` probes India Code (indiacode.nic.in), a legacy
-DSpace (XMLUI/JSPUI) install with no working REST API (`/server/api` is
-disabled). Verified live 2026-07 against the West Bengal Public Libraries
-Act, 1979 (handle `14547`):
+`commoner-probe indiacode` reads India Code through its DSpace 9 REST API at
+`https://indiacode.gov.in/server/api`. Verified live 2026-12-29 against the West
+Bengal Public Libraries Act, 1979 (handle `614915`):
 
-- per-state parent collection: `GET /handle/123456789/{state_handle}/`
-- per-state Act enumeration (paginated): `GET /handle/123456789/{state_handle}/browse?type=dateissued&rpp=100&offset=N`
-- per-Act detail page: `GET /handle/123456789/{item_handle}` — an
-  `itemDisplayTable` metadata block (Act ID, Act Number, Enactment Date, Act
-  Year, Short Title, Department, Type, Location), the main Act PDF at
-  `/bitstream/123456789/{item_handle}/1/{file}.pdf`, and every subordinate
-  instrument (Rules, Regulations, Notifications, Orders, Circulars,
-  Ordinances, Statutes) embedded directly on the page as Bootstrap modal
-  tables, each row linking to `/ViewFileUploaded?path={actid}/{category}individualfile/&file={NN}.pdf`.
+- a state's community: `GET /pid/find?id=123456789/{state_handle}`
+- everything in it: `GET /discover/search/objects?scope={uuid}&dsoType=ITEM&embed=bundles/bitstreams&sort=dc.date.accessioned,ASC&size=100&page=N`
+- everything under one Act: the same search with `query=dc.identifier.act_id:"{actid}"`
+- a file: `GET /core/bitstreams/{uuid}/content`
 
-Amendments are not a distinct site category — they appear as Notification
-(occasionally Rule) rows whose description contains "Amendment"; the adapter
-derives `is_amendment` from that text. Filenames are sparse, not a dense
-1..N sequence — never assume a range.
+`dc.identifier.collection` names the document type and `dc.identifier.act_id` names
+the parent Act. The old site, `indiacode.nic.in`, redirects here. Its handles
+return 404.
 
-The site sits behind Akamai, which 403s the shared `http_client` User-Agent
-(it contains a `+https://...` URL fragment, a common bot fingerprint) on
-every path, including `robots.txt` itself. The adapter uses a bare
-`commoner-probe/<ver> (research)` UA instead (same style as `NEVA_UA`) and
-sets `respect_robots=False` — the real `robots.txt`, fetched with a passing
-UA, only disallows `/discover` and `/simple-search` (the Discovery search
-UI), neither of which this adapter touches.
+The MD5 in `checkSum` does not match every download, because the site changes some
+PDFs as it sends them.
 
 Outputs:
 
@@ -138,7 +126,11 @@ CSR public data page.
 Source contract:
 
 - page: `GET https://mcacdm.nic.in/csr-data`
+- captcha: `GET https://mcacdm.nic.in/captcha.php?context=dynamic_csr`
 - export: `POST https://mcacdm.nic.in/cdm/export.php`
+
+The server checks the captcha and answers HTTP 400 with a JSON message when it is
+wrong. A person must type it. Verified 2026-12-29.
 
 Outputs:
 
@@ -150,7 +142,8 @@ Example:
 ```bash
 commoner-probe mca-csr \
   --out data/mca-csr \
-  --years 2022-23,2021-22
+  --years 2022-23,2021-22 \
+  --type-captcha
 ```
 
 ## Mines DMFT
@@ -575,9 +568,9 @@ Traps, each measured:
   body**, which passes a "did we get bytes" check.
 - **The WAF 403s our default user-agent** because it carries a URL fragment.
   robots.txt itself PERMITS this crawl (`can_fetch` true for `*` and for this
-  tool; no `Disallow: /`) — the 403 is on reading robots.txt, and this repo
-  treats an unreadable robots.txt as disallow-all, so the probe refused itself
-  over a file that says yes. Fixed with a shorter honest UA
+  tool; no `Disallow: /`) — the 403 is on reading robots.txt. Until 0.33.0
+  this package read that as a ban, so the probe refused itself over a file that
+  says yes. Fixed with a shorter honest UA
   (`commoner-probe/<ver> (research)`, verified 200). The robots check stays ON,
   no `respect_robots=False`, and no browser token — that would contradict the
   standing NAI decision.

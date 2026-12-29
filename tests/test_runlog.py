@@ -301,6 +301,11 @@ class RunStatusTests(unittest.TestCase):
         self.assertEqual(rec["status"], "complete")
         self.assertEqual(rec["added"], 0)
 
+    def test_clean_buckets_with_a_failed_file_is_partial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._run(tmp, [{"query": "a", "error": None}], errors=1)
+        self.assertEqual(rec["status"], "partial")
+
     def test_no_buckets_but_recorded_errors_is_failed(self):
         """Crawlers that never call record_bucket still report honestly."""
         with tempfile.TemporaryDirectory() as tmp:

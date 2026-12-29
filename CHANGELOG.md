@@ -1,5 +1,121 @@
 # Changelog
 
+## 0.33.0 — 2026-12-29
+
+**A web page can no longer be saved under a document's name.** Some servers
+answer with an error page or a bot check and report success. Earlier versions
+saved that page as the PDF or spreadsheet and recorded `downloaded`. Run these
+commands again on the same `--out`. They now fetch such files anew: `budget`,
+`debates`, `questions-list`, `indiacode`, `legacy-dspace`, `dpe-csr` and
+`mines-dmft`. A file that still does not arrive gets an error status, and the run
+goes on.
+
+**`gridview.parse_grid` now raises `LookupError` for a page with no table.** It
+returned an empty result, so a failed page read as "no records". Check any empty
+result that you stored from it.
+
+**A `koha` corpus that stopped partway can hold `holdings_count` values that are
+too low.** Harvest it again into a new `--out` before you quote those counts.
+
+**`academic-jobs` published wrong posts for two institutes. Run both again.** IIT
+Gandhinagar's 18 faculty disciplines were recorded as Professor of Practice. About
+ten of IIT Kanpur's 31 rows were page text such as "Job Description", and
+Mathematics was missing. Its page has 24 departments. One department's "rolling"
+deadline was also given to all the others. Gandhinagar's records have new
+keys, so remove the old ones.
+
+**India Code moved to a new site and gave every document a new handle.** Use a new
+`--out` for `indiacode`. `act_id` and `actid` still join a record to an old one.
+
+This release is a MINOR. It adds five commands, functions, options, manifest fields
+and an `error` status for three commands.
+Nothing is renamed or removed.
+
+### Added
+
+- **`dspace`.** Records the items and files of any DSpace 7 or later repository,
+  such as Parliament's eLibrary.
+- **`python -m commoner_probe.bihar_aangan visits`.** Harvests Bihar's register of
+  visits to Anganwadi centres, one file for each project and year. A failed page
+  never reads as an empty report.
+- **`assurances`.** Records the promises that ministers made in both houses, with
+  their status. A later run adds a row only when an assurance changed.
+- **`district-handbooks`.** Lists the District Census Handbooks of 1951 to 2011 in the
+  Development Data Lab's archive, and what is missing. It downloads no PDF.
+- **`debates --house rs --official`.** Reads the Rajya Sabha's official debates from
+  1952, in every version that the site holds.
+- **`MPRoster.rs_term_years` and `rs_sitting_members`.** Each Rajya Sabha term with
+  its dates and the reason it ended.
+- **`ministry-series`.** Lists what the Ministry of Women and Child Development
+  publishes: each metric, its levels, its periods, and how to reach it.
+- **`ministry-ddg` reads the Ministries of Culture, Steel, and Women and Child
+  Development.**
+- **`ministry_pdf_index.parse_document_table`.** Lists the PDFs of any document table
+  on a government site. A row with no title says so.
+- **`invariants.archive_members` and `require_all_members`.** They raise when a reader
+  skips part of a zip archive.
+- **`academic-jobs` says when an advertisement names another institution.** IISc hosts
+  the advertisement for IISER Bhopal's Director. `named_institution_id` and
+  `named_institution_status` now show that. `institution_id` is still the host.
+- **`only_ok` on `wayback.latest_capture`.** Skips captures of redirects and error
+  pages.
+- **`max_attempts` on `RetrySession.get` and `post`.** For a request that is slow to
+  answer, where the caller decides whether to ask again.
+- **`academia.pdf_text.read_closing_date`.** The ISO date and its status together.
+- **RBI files come from the Internet Archive when RBI refuses them.** RBI's
+  document host answers with a bot check, and `budget` does not try to pass it.
+  It takes the newest whole copy from the archive. The new manifest fields
+  `wayback_url` and `wayback_timestamp` name the copy.
+- **`mca-csr --type-captcha`.** MCA now asks for a captcha on every export. The
+  command shows the image and waits for you to type it, once per year.
+- **`gridview.stated_blank`.** Tells a table that says "No Record Available"
+  from a header with no rows.
+- **`http_client.is_web_page` and `http_client.refuse_web_page`.** The check that
+  every download above now uses.
+- **A `blocked` status in the source checker.** It separates a source that
+  refuses automated access from one whose adapter is broken.
+
+### Changed
+
+- **`indiacode` reads the new site, `indiacode.gov.in`.** Records add `item_handle`,
+  `repealed` and `source_md5`. The site changes some PDFs on each download, so
+  compare `source_md5` and not `sha256`.
+- **`closing_date_status` says more.** A parser that reads the advertisement on the
+  listing page now records `rolling` or `not_found`, not `not_examined`.
+- **The source status table moved to the `source-status` branch.** It combines a
+  check from the US with one from India, and shows the date of each.
+- **An HTTP error on `robots.txt` no longer counts as a ban.** RFC 9309 lets
+  a crawler proceed when the file answers 4xx. This opens `niti.gov.in` and `cag.gov.in` again. A
+  `robots.txt` that the server does return is still followed.
+- **`robots.txt` is not followed for `goir.ap.gov.in`.** Andhra Pradesh asks
+  every client to stay off its Government Orders, which are official public
+  records. The probe keeps its real name and waits 5 seconds between requests.
+- **`budget`, `mines-dmft` and `ministry-ddg` write each manifest row as they save the
+  file.** A run that stops midway keeps its records.
+- **`ministry-ddg` goes on after a file that fails.** The file gets an `error` row, and
+  the command exits 1. It used to stop and record nothing.
+- **A run with a file that did not arrive is now `partial` in `_runs.jsonl`.** It was
+  `complete` for `debates` and `questions-list`. Check the `errors` of older runs.
+- **`koha` sends progress lines to stderr.** Its stdout carries only records.
+
+### Fixed
+
+- **A printed last date beats a mention of a rolling call.** A dated advertisement
+  that named another, rolling one was recorded as rolling.
+- **Six support roles classify as `NonFaculty`,** among them accountant and library
+  trainee.
+- **PRS MP Track downloads work again.** PRS now names its files by number, so
+  the old link pattern found nothing.
+- **The source decides whether `koha --marc` runs.** The run compares the held
+  items on disk with the live `X-Total-Count`. It withholds `--marc` when the
+  disk holds fewer, when the total moves during the walk, when a page fails, and
+  when `--max-records` cuts the walk. It then exits 1.
+- **A `koha` resume point belongs to one page size.** A run with a different
+  `--per-page` starts from page 1 and skips the items already on disk.
+
+**Known limit.** A `holdings_count` keeps the value from the run that wrote it.
+Count the `koha_item` rows when you need the current number.
+
 ## 0.32.0 — 2026-12-29
 
 **An unreadable count is now `null` in `aangan_profile`, and no longer stops

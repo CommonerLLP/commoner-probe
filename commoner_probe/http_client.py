@@ -55,6 +55,7 @@ import http.cookiejar
 import json
 import os
 import random
+import re
 import ssl
 import time
 import types
@@ -113,25 +114,19 @@ def _uncached(session: Any):
 def _get_robot_parser(url: str, *, user_agent: str = USER_AGENT) -> urllib.robotparser.RobotFileParser:
     """Return a cached RobotFileParser for the domain of *url*.
 
-    Fail-open: if robots.txt cannot be fetched (network error, timeout, 404,
-    etc.) the returned parser allows all paths. Government portals routinely
-    omit robots.txt; a fetch failure must never block legitimate archival work.
+    Only a rule that the site publishes can refuse a path. If robots.txt cannot
+    be read (an HTTP error, a timeout, a network error), every path is allowed.
+    RFC 9309 section 2.3.1.3 says that a crawler may access any resource when
+    the file answers 4xx, and that includes 401 and 403. Two government hosts
+    answer 403 for the file and 200 for the documents. For a 5xx the RFC says
+    to assume a ban. This client allows it, because government servers often
+    fail on a path they do not have.
 
-    Unlike ``RobotFileParser.read()`` — which calls ``urlopen`` with no timeout
-    and can hang indefinitely against a host that never responds — this fetches
-    robots.txt with a bounded ``ROBOTS_TIMEOUT_SEC`` timeout, then hands the body
-    to ``RobotFileParser.parse``. HTTP-status handling mirrors ``read()``:
-    401/403 disallow everything, other failures fail open.
+    ``RobotFileParser.read()`` calls ``urlopen`` with no timeout and can hang on
+    a host that never responds. This fetch stops after ``ROBOTS_TIMEOUT_SEC``.
 
-    *user_agent* is used for the robots.txt fetch itself and is part of the
-    cache key — the fetch identity must match the identity that will actually
-    request pages, or the check is meaningless. One WAF-gated government
-    portal (mha.gov.in, verified 2026-07-09) returns 403 for commoner-probe's
-    default URL-bearing User-Agent specifically (the same class of
-    false-positive documented for indiabudget.gov.in in ``budget/probe.py``'s
-    ``BUDGET_USER_AGENT``), which this fail-open design would otherwise turn
-    into a real robots block via the 401/403 branch below — even though the
-    site has no robots.txt at all.
+    *user_agent* is used for the robots.txt fetch and is part of the cache key.
+    The identity that asks must be the identity that requests the pages.
     """
     parsed = urlparse(url)
     key = (parsed.netloc, user_agent)
@@ -148,15 +143,7 @@ def _get_robot_parser(url: str, *, user_agent: str = USER_AGENT) -> urllib.robot
             ) as resp:
                 raw = resp.read()
             rp.parse(raw.decode("utf-8", errors="replace").splitlines())
-        except urllib.error.HTTPError as err:
-            # Mirror RobotFileParser.read(): unauthorized/forbidden robots.txt
-            # means "disallow all"; any other 4xx/5xx falls through to fail-open.
-            if err.code in (401, 403):
-                rp.disallow_all = True
-            else:
-                rp.allow_all = True
         except Exception:
-            # Network error, timeout, or malformed body — fail open.
             rp.allow_all = True
         _robot_parsers[key] = rp
     return _robot_parsers[key]
@@ -341,6 +328,46 @@ def refuse_challenge(resp: Any, url: str, *, expect_body: bool = False) -> None:
     reason = challenge_reason(resp, expect_body=expect_body)
     if reason:
         raise ChallengeDetected(f"{url}: {reason}")
+
+
+# Paths that only the bot filters of F5 and Cloudflare use.
+_BOT_FILTER_PAGE = re.compile(rb"/TSPD/|/cdn-cgi/challenge-platform/")
+
+
+_PAGE_START = 4096
+
+
+def is_web_page(body: bytes) -> bool:
+    """True when *body* starts as an HTML document."""
+    start = body[:_PAGE_START].removeprefix(b"\xef\xbb\xbf").lstrip().lower()
+    # An XHTML page starts with an XML declaration, and some pages start with a comment.
+    while start.startswith((b"<?xml", b"<!--")):
+        start = start.partition(b"?>" if start.startswith(b"<?") else b"-->")[2].lstrip()
+    return bool(re.match(rb"<!doctype\s+html|<html", start))
+
+
+def is_saved_web_page(path: Path) -> bool:
+    """True when the file at *path* is a web page. False when there is no file.
+
+    A resume check uses this to fetch again what an earlier version saved.
+    """
+    if not path.is_file():
+        return False
+    with path.open("rb") as f:
+        return is_web_page(f.read(_PAGE_START))
+
+
+def refuse_web_page(body: bytes, url: str) -> None:
+    """Raise when a web page arrived where the caller expected a file.
+
+    A server can answer 200 with an error page or a bot check. Saved under the
+    file's name, that page reads as a downloaded document.
+    """
+    if not is_web_page(body):
+        return
+    if _BOT_FILTER_PAGE.search(body[:4096]):
+        raise ChallengeDetected(f"{url}: a bot filter answered, not the source")
+    raise ValueError(f"{url}: a web page arrived, not the file")
 
 
 class TLSVerificationDisabled(UserWarning):
@@ -777,7 +804,10 @@ if requests is not None:
             # Needed by API sources that take POST (api.indiankanoon.org).
             return self._request("POST", url, respect_robots=respect_robots, **kwargs)
 
-        def _request(self, method: str, url: str, *, respect_robots: bool = True, **kwargs: Any) -> Any:
+        def _request(self, method: str, url: str, *, respect_robots: bool = True,
+                     max_attempts: int = MAX_RETRIES, **kwargs: Any) -> Any:
+            """``max_attempts=1`` suits a request that is slow or heavy to answer,
+            where the caller decides whether to ask again."""
             if not is_safe_url(url):
                 raise ValueError(f"URL rejected by SSRF guard: {url}")
             # ``respect_robots=False`` is an explicit, per-call opt-out for
@@ -800,7 +830,7 @@ if requests is not None:
             if self._verify is not None:
                 kwargs.setdefault("verify", self._verify)
             last_exc: Exception | None = None
-            for attempt in range(MAX_RETRIES):
+            for attempt in range(max_attempts):
                 try:
                     resp = self._session.request(method, url, **kwargs)
                     if (
@@ -813,13 +843,13 @@ if requests is not None:
                         # request left to make — a persistent 429 with
                         # Retry-After: 30 burned 30s after the budget was spent
                         # (Codex, PR #97).
-                        if attempt < MAX_RETRIES - 1:
+                        if attempt < max_attempts - 1:
                             time.sleep(_retry_delay(attempt, resp))
                         continue
                     return resp
                 except requests.RequestException as exc:
                     last_exc = exc
-                    if attempt < MAX_RETRIES - 1:
+                    if attempt < max_attempts - 1:
                         time.sleep(_retry_delay(attempt, None))
             raise last_exc or RuntimeError(f"max retries exceeded for {url}")
 

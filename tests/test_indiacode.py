@@ -1,24 +1,34 @@
 """Offline unit tests for commoner_probe.statute_dspace.
 
-Fixtures reproduce the exact quirks observed on live indiacode.nic.in pages
+The site moved in 2026. The parser fixtures are pages of the old site, and the
+probe tests use a fake of the new site's REST API.
+
+The parser fixtures reproduce the exact quirks observed on live indiacode.nic.in pages
 (verified 2026-07 against the West Bengal Public Libraries Act, 1979,
 handle 14547): unclosed ``<tr>`` tags in the subordinate-legislation modal
 tables, and a trailing space before the closing quote in ``ViewFileUploaded``
-href values. No network — a fake session serves canned HTML.
+href values. No network.
 """
 
 from __future__ import annotations
 
 import json
+import re
 
+import pytest
+
+from commoner_probe import dspace_rest, schemas
 from commoner_probe.statute_dspace import (
     STATE_HANDLES,
     IndiaCodeProbe,
+    file_languages,
     parse_act_metadata,
     parse_act_pdf_url,
     parse_browse_page,
     parse_subordinate_rows,
 )
+
+jsonschema = pytest.importorskip("jsonschema")
 
 ACT_DETAIL_HTML = """
 <html><body>
@@ -151,248 +161,239 @@ class TestParseBrowsePage:
 
 
 # ---------------------------------------------------------------------------
-# STATE_HANDLES registry
+# The new site: a fake DSpace REST server, no network
 # ---------------------------------------------------------------------------
 
-class TestStateHandles:
-    def test_covers_35_plus_states_and_uts(self):
-        assert len(STATE_HANDLES) >= 35
-
-    def test_known_states_present(self):
-        assert STATE_HANDLES["West Bengal"] == "2512"
-        assert STATE_HANDLES["Gujarat"] == "2455"
-        assert STATE_HANDLES["Sikkim"] == "2506"
-
-    def test_handles_are_unique(self):
-        values = list(STATE_HANDLES.values())
-        assert len(values) == len(set(values))
+PDF = b"%PDF-1.7 text %%EOF"
+KEY = "AC_WB_90_1"
 
 
-# ---------------------------------------------------------------------------
-# IndiaCodeProbe — fake session, no network
-# ---------------------------------------------------------------------------
+def item(handle, kind, title, *, files=("a.pdf",), key=KEY, **fields):
+    metadata = {"dc.identifier.collection": kind, "dc.identifier.act_id": key, "dc.title": title,
+                "dc.identifier.department_name": "Law Department", "dc.identifier.act_number": "39",
+                "dc.date.act_year": "1979", "dc.identifier.repealed": "false", **fields}
+    return {
+        "uuid": f"u-{handle}", "handle": f"123456789/{handle}", "name": title,
+        "metadata": {k: [{"value": v}] for k, v in metadata.items() if v is not None},
+        "files": list(files),
+    }
+
+
+ACT = item("614915", "ACT", "The West Bengal Public Libraries Act, 1979", files=("1979-39.pdf",),
+           **{"dc.identifier.givenid": "197939", "dc.date.enact_date": "1980-01-07"})
+RULE = item("616440", "RULE", "Library Management Rules, 2005", files=("8.pdf",), **{"dc.date.issued": "2005-08-10"})
+AMENDMENT = item("616069", "NOTIFICATION", "The West Bengal Public Libraries ( Amendment ) Act, 1985", files=("8.pdf",))
+OTHER_ACT = item("614000", "ACT", "Some Other Act, 1980", key="AC_WB_90_2", files=("en.pdf", "x.pdf"))
+ORPHAN = item("600000", "NOTIFICATION", "S.O. 1", key="AC_WB_90_9", files=(), **{"dc.identifier.act_name": "A Lost Act"})
+SECTION = item("600001", "SECTION", "Short title", files=())  # under ACT, and never recorded
+STATE = [ACT, RULE, AMENDMENT, OTHER_ACT, ORPHAN, SECTION]
+
 
 class FakeResponse:
-    def __init__(self, text: str = "", content: bytes | None = None, status: int = 200):
-        self.text = text
-        self.content = content if content is not None else text.encode("utf-8")
-        self.status_code = status
+    status_code = 200
+    headers: dict = {}
 
-    def raise_for_status(self) -> None:
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
+    def __init__(self, body):
+        self.body = body
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.body
 
     def iter_content(self, chunk_size=16384):
-        for i in range(0, len(self.content), chunk_size):
-            yield self.content[i : i + chunk_size]
+        yield self.body
 
 
-class FakeSession:
-    def __init__(self, routes: dict[str, FakeResponse]):
-        self.routes = routes
-        self.calls: list[str] = []
+class FakeSite:
+    def __init__(self, items=STATE, *, body=PDF, short=0):
+        self.items, self.body, self.short, self.calls = items, body, short, []
 
-    def get(self, url: str, **kwargs) -> FakeResponse:
-        self.calls.append(url)
-        for needle, resp in self.routes.items():
-            if needle in url:
-                return resp
-        raise AssertionError(f"FakeSession had no route matching: {url}")
+    def _match(self, query):
+        def value(i, name):
+            return i["metadata"].get(name, [{}])[0].get("value")
+        if query == "dc.identifier.collection:ACT":
+            return [i for i in self.items if value(i, "dc.identifier.collection") == "ACT"]
+        if query == "-dc.identifier.collection:SECTION":
+            return [i for i in self.items if value(i, "dc.identifier.collection") != "SECTION"]
+        if query.endswith(" -dc.identifier.collection:SECTION"):
+            query = query.split(" ")[0].lstrip("+")
+        field, _, wanted = query.partition(":")
+        wanted = wanted.strip('"')
+        return [i for i in self.items if wanted in (i["handle"], value(i, field))
+                and (field == "handle" or value(i, "dc.identifier.collection") != "SECTION")]
+
+    def get(self, url, *, params=None, **kwargs):
+        self.calls.append((url, params))
+        if url.endswith("/content"):
+            return FakeResponse(self.body)
+        if url.endswith("/pid/find"):
+            return FakeResponse({"uuid": "u-state"})
+        assert url.endswith("/discover/search/objects") and "sort" in params
+        found = self._match(params["query"])
+        start = params["page"] * params["size"]
+        page = found[start:start + params["size"]]
+        return FakeResponse({"_embedded": {"searchResult": {
+            "page": {"totalElements": len(found) + self.short},
+            "_embedded": {"objects": [{"_embedded": {"indexableObject": self._render(i, params)}} for i in page]},
+        }}})
+
+    @staticmethod
+    def _render(i, params):
+        shown = {k: v for k, v in i.items() if k != "files"}
+        if params.get("embed") == "bundles/bitstreams":
+            streams = [{"uuid": f"{i['handle'][-6:]}{n}", "name": name, "sizeBytes": 1,
+                        "checkSum": {"value": "0" * 32},
+                        "_links": {"content": {"href": f"https://x.gov.in/{i['handle'][-6:]}{n}/content"}}}
+                       for n, name in enumerate(i["files"])]
+            bundles = [{"name": "TEXT", "_embedded": {"bitstreams": {"_embedded": {"bitstreams": streams}}}}]
+            if streams:
+                bundles.append({**bundles[0], "name": "ORIGINAL"})
+            shown["_embedded"] = {"bundles": {"_embedded": {"bundles": bundles}}}
+        return shown
 
 
-def _probe(tmp_path, routes):
-    probe = IndiaCodeProbe(tmp_path, sleep=0)
-    probe.session = FakeSession(routes)
+def _probe(tmp_path, site, **kwargs):
+    probe = IndiaCodeProbe(tmp_path, sleep=0, **kwargs)
+    probe.session = site
     return probe
 
 
-class TestIterActHandles:
-    def test_single_page(self, tmp_path):
-        probe = _probe(tmp_path, {"browse": FakeResponse(BROWSE_PAGE_HTML)})
-        assert list(probe.iter_act_handles("2512")) == ["17953", "17368"]
+def _manifest(tmp_path):
+    return [json.loads(line) for line in (tmp_path / "manifest.jsonl").read_text().splitlines()]
 
-    def test_empty_state_yields_nothing(self, tmp_path):
-        probe = _probe(tmp_path, {"browse": FakeResponse(BROWSE_PAGE_EMPTY_HTML)})
-        assert list(probe.iter_act_handles("2512")) == []
+
+class TestStateHandles:
+    def test_covers_every_state_and_ut_once(self):
+        assert len(STATE_HANDLES) == 36
+        assert len(set(STATE_HANDLES.values())) == 36
+        assert STATE_HANDLES["West Bengal"] == "38"
+
+
+@pytest.mark.parametrize("names, languages", [
+    (["1979-39.pdf"], [None]),
+    (["1963english.pdf"], ["en"]),
+    (["a.pdf", "b.pdf"], ["en", "hi"]),
+    (["18of2022hindi.pdf", "18of2022Eng.pdf"], ["hi", "en"]),
+    (["18of2022hindi.pdf", "x.pdf"], ["hi", "en"]),
+    (["act_1960.pdf", "\u0905\u0927\u093f\u0928\u093f\u092f\u092e.pdf"], ["en", "hi"]),
+    (["a.pdf", "b.pdf", "c.pdf"], [None, None, None]),
+    (["act_bengali.pdf", "act_english.pdf"], [None, "en"]),
+    (["wb_bengali.pdf", "x.pdf"], [None, None]),
+    (["custodial_1.pdf", "mizoram.pdf"], ["en", "hi"]),
+    (["Tamil Nadu 1.pdf", "tamilnadu2.pdf"], ["en", "hi"]),
+    (["act_odia.pdf", "act_tamil.pdf"], [None, None]),
+    (["ActEng.pdf", "ActBeng.pdf", "engineering.pdf"], ["en", None, None]),
+])
+def test_file_languages(names, languages):
+    assert file_languages(names) == languages
 
 
 class TestProbeAct:
-    def test_emits_act_plus_subordinate_records(self, tmp_path):
-        probe = _probe(tmp_path, {"handle/123456789/14547": FakeResponse(ACT_DETAIL_HTML)})
-        records = probe.probe_act("West Bengal", "2512", "14547")
+    def test_an_act_comes_with_everything_made_under_it(self, tmp_path):
+        records = _probe(tmp_path, FakeSite()).probe_act("West Bengal", "38", "614915")
+        assert [(r["instrument_type"], r["is_amendment"]) for r in records] == [
+            ("act", False), ("rule", False), ("notification", True)]
+        act, rule, _ = records
+        assert act["key"] == "INDIACODE|38|614915|act|6149150"
+        assert act["instrument_date"] == "1980-01-07"
+        assert rule["instrument_date"] == "2005-08-10"
+        assert rule["description"] == "Library Management Rules, 2005"
+        for r in records:
+            assert (r["act_handle"], r["act_id"], r["actid"]) == ("614915", "197939", KEY)
+            assert r["short_title"] == "The West Bengal Public Libraries Act, 1979"
+            assert r["repealed"] is False
+            jsonschema.validate(r, schemas.load("manifest_indiacode"))
 
-        assert len(records) == 1 + 1 + 2  # act + 1 rule + 2 notifications
-        act_rec = records[0]
-        assert act_rec["instrument_type"] == "act"
-        assert act_rec["key"] == "INDIACODE|2512|14547|act|en"
-        assert act_rec["act_no"] == "39"
-        assert act_rec["short_title"] == "The West Bengal Public Libraries Act, 1979"
-        assert act_rec["source_url"].endswith("1979-39.pdf")
-        assert act_rec["is_amendment"] is False
-
-        rule_rec = next(r for r in records if r["instrument_type"] == "rule")
-        assert rule_rec["is_amendment"] is False
-        assert rule_rec["filename"] == "32.pdf"
-
-        notif_recs = [r for r in records if r["instrument_type"] == "notification"]
-        assert len(notif_recs) == 2
-        assert all(r["is_amendment"] is True for r in notif_recs)
-        assert notif_recs[0]["key"] == "INDIACODE|2512|14547|notification|en|30.pdf"
-
-    def test_all_records_share_act_metadata(self, tmp_path):
-        probe = _probe(tmp_path, {"handle/123456789/14547": FakeResponse(ACT_DETAIL_HTML)})
-        records = probe.probe_act("West Bengal", "2512", "14547")
-        assert all(r["state"] == "West Bengal" for r in records)
-        assert all(r["act_handle"] == "14547" for r in records)
-        assert all(r["department"] == "Law Department" for r in records)
+    def test_an_unknown_handle_raises(self, tmp_path):
+        with pytest.raises(LookupError, match="no item"):
+            _probe(tmp_path, FakeSite()).probe_act("West Bengal", "38", "1")
 
 
 class TestProbeStates:
-    def test_dry_run_emits_status_only_no_network(self, tmp_path):
-        probe = _probe(tmp_path, {})
-        records = probe.probe_states(["West Bengal"], dry_run=True)
-        assert len(records) == 1
-        assert records[0]["status"] == "dry_run"
-        assert probe.session.calls == []
+    def test_dry_run_makes_no_request(self, tmp_path):
+        site = FakeSite()
+        assert [r["status"] for r in _probe(tmp_path, site).probe_states(["West Bengal"], dry_run=True)] == ["dry_run"]
+        assert site.calls == []
 
     def test_unknown_state(self, tmp_path):
-        probe = _probe(tmp_path, {})
-        records = probe.probe_states(["Narnia"], dry_run=True)
-        assert records[0]["status"] == "unknown_state"
-        assert (tmp_path / "manifest.jsonl").exists()
+        assert _probe(tmp_path, FakeSite()).probe_states(["Narnia"])[0]["status"] == "unknown_state"
 
-    def test_full_probe_writes_manifest_and_dedupes_on_rerun(self, tmp_path):
-        routes = {
-            "browse": FakeResponse(BROWSE_PAGE_HTML),
-            "handle/123456789/17953": FakeResponse(ACT_DETAIL_HTML),
-            "handle/123456789/17368": FakeResponse(ACT_DETAIL_HTML),
-        }
-        probe = _probe(tmp_path, routes)
-        first = probe.probe_states(["West Bengal"], download=False)
-        assert len(first) == 8  # 2 acts x 4 records each
+    @pytest.mark.parametrize("rpp", [2, 100])
+    def test_a_whole_state_leaves_out_only_sections(self, tmp_path, rpp):
+        records = _probe(tmp_path, FakeSite(), rpp=rpp).probe_states(["West Bengal"], download=False)
+        assert sorted({r["item_handle"] for r in records}) == ["600000", "614000", "614915", "616069", "616440"]
+        assert len(records) == 6  # one Act has two files
+        orphan = next(r for r in records if r["item_handle"] == "600000")
+        assert (orphan["act_handle"], orphan["short_title"], orphan["status"]) == (None, "A Lost Act", "no_pdf_found")
+        for r in records:
+            jsonschema.validate(r, schemas.load("manifest_indiacode"))
+        assert _probe(tmp_path, FakeSite()).probe_states(["West Bengal"], download=False) == []
 
-        manifest_lines = (tmp_path / "manifest.jsonl").read_text().splitlines()
-        assert len(manifest_lines) == 8
+    def test_a_listing_that_comes_up_short_is_an_error_and_not_a_small_state(self, tmp_path):
+        records = _probe(tmp_path, FakeSite(short=1)).probe_states(["West Bengal"], download=False)
+        assert [r["status"] for r in records] == ["fetch_error"]
+        assert "counted 6 items and listed 5" in records[0]["error"]
 
-        probe2 = _probe(tmp_path, routes)
-        second = probe2.probe_states(["West Bengal"], download=False)
-        assert second == []  # everything already seen; no new manifest rows
-        assert len(manifest_lines) == len((tmp_path / "manifest.jsonl").read_text().splitlines())
+    def test_files_with_one_name_do_not_overwrite_each_other(self, tmp_path):
+        records = _probe(tmp_path, FakeSite()).probe_states(["West Bengal"])
+        dests = [r["dest"] for r in records if r["filename"] == "8.pdf"]
+        assert len(set(dests)) == 2 and all((tmp_path / d).read_bytes() == PDF for d in dests)
 
-    def test_no_download_pass_then_download_rerun_updates_stale_manifest_rows(self, tmp_path):
-        """Regression for a Codex review finding on PR #20: a metadata-only
-        (--no-download) pass followed by a downloads-enabled rerun on the same
-        corpus must not leave manifest.jsonl rows permanently stuck at
-        status="pending" while the files exist on disk."""
-        routes = {
-            "browse": FakeResponse(BROWSE_PAGE_HTML),
-            "handle/123456789/17953": FakeResponse(ACT_DETAIL_HTML),
-            "handle/123456789/17368": FakeResponse(ACT_DETAIL_HTML),
-            "1979-39.pdf": FakeResponse(content=b"%PDF-act"),
-            "rulesindividualfile": FakeResponse(content=b"%PDF-rule"),
-            "notificationindividualfile": FakeResponse(content=b"%PDF-notif"),
-        }
-
-        probe1 = _probe(tmp_path, routes)
-        first = probe1.probe_states(["West Bengal"], download=False)
-        assert all(r["status"] == "pending" for r in first if r.get("source_url"))
-        assert all("dest" not in r or r["dest"] is None for r in first)
-
-        probe2 = _probe(tmp_path, routes)
-        second = probe2.probe_states(["West Bengal"], download=True)
-        # The rerun must actually re-emit updated rows for every pending
-        # record — not silently skip them just because the key was seen.
-        assert len(second) == len(first)
+    def test_a_run_without_files_and_then_one_with_them(self, tmp_path):
+        first = _probe(tmp_path, FakeSite()).probe_states(["West Bengal"], download=False)
+        second = _probe(tmp_path, FakeSite()).probe_states(["West Bengal"])
+        waiting = [r["key"] for r in first if r["status"] == "pending"]
+        assert [r["key"] for r in second] == waiting
         assert all(r["status"] == "downloaded" for r in second)
-        assert all(r["dest"] for r in second)
+        last = {r["key"]: r["status"] for r in _manifest(tmp_path)}
+        assert "pending" not in last.values()
+        assert _probe(tmp_path, FakeSite()).probe_states(["West Bengal"]) == []
 
-        # manifest.jsonl now has both the stale pending rows (run 1) and the
-        # fresh downloaded rows (run 2) — append-only. A downstream reader
-        # must take the LAST row per key as authoritative.
-        manifest = [json.loads(line) for line in (tmp_path / "manifest.jsonl").read_text().splitlines()]
-        by_key_last = {}
-        for rec in manifest:
-            by_key_last[rec["key"]] = rec
-        assert all(r["status"] == "downloaded" and r["dest"] for r in by_key_last.values())
+    def test_max_acts_and_title_filters(self, tmp_path):
+        assert {r["act_handle"] for r in _probe(tmp_path / "a", FakeSite()).probe_states(
+            ["West Bengal"], download=False, max_acts=1)} == {"614915"}
+        assert {r["act_handle"] for r in _probe(tmp_path / "b", FakeSite()).probe_states(
+            ["West Bengal"], download=False, query_re=re.compile("Other"))} == {"614000"}
 
-        # A third run (still download=True) must not re-download anything —
-        # the "downloaded" status is now terminal.
-        probe3 = _probe(tmp_path, routes)
-        third = probe3.probe_states(["West Bengal"], download=True)
-        assert third == []
+    @pytest.mark.parametrize("items, status", [
+        (STATE, "principal_present"), ([AMENDMENT | {"metadata": ACT["metadata"]}], "amendment_only"), ([], "absent")])
+    def test_availability(self, tmp_path, items, status):
+        records = _probe(tmp_path, FakeSite(items)).probe_states(
+            ["West Bengal"], download=False, query_re=re.compile("Public Libraries"), classify_availability=True)
+        assert records[-1]["status"] == status
 
-    def test_max_acts_stops_early(self, tmp_path):
-        routes = {
-            "browse": FakeResponse(BROWSE_PAGE_HTML),
-            "handle/123456789/17953": FakeResponse(ACT_DETAIL_HTML),
-            "handle/123456789/17368": FakeResponse(ACT_DETAIL_HTML),
-        }
-        probe = _probe(tmp_path, routes)
-        records = probe.probe_states(["West Bengal"], download=False, max_acts=1)
-        assert len(records) == 4  # one act's worth only
-
-    def test_fetch_error_is_recorded_not_raised(self, tmp_path):
-        class BoomSession:
+    def test_a_failure_is_recorded_not_raised(self, tmp_path):
+        class Boom:
             def get(self, url, **kwargs):
                 raise RuntimeError("network exploded")
 
-        probe = IndiaCodeProbe(tmp_path, sleep=0)
-        probe.session = BoomSession()
-        records = probe.probe_states(["West Bengal"])
-        assert records[0]["status"] == "fetch_error"
-        assert "network exploded" in records[0]["error"]
+        records = _probe(tmp_path, Boom()).probe_states(["West Bengal"])
+        assert records[0]["status"] == "fetch_error" and "network exploded" in records[0]["error"]
 
 
-class TestDownloadInstrument:
-    def test_downloads_and_hashes(self, tmp_path):
-        probe = _probe(tmp_path, {"ViewFileUploaded": FakeResponse(content=b"%PDF-fake-bytes")})
-        record = {
-            "state": "West Bengal",
-            "act_handle": "14547",
-            "instrument_type": "rule",
-            "lang": "en",
-            "filename": "32.pdf",
-            "source_url": "https://indiacode.nic.in/ViewFileUploaded?path=x/rulesindividualfile/&file=32.pdf",
-        }
-        probe.download_instrument(record)
-        assert record["status"] == "downloaded"
-        assert record["dest"] == "pdfs/West_Bengal/14547/rule_en_32.pdf"
-        assert (tmp_path / record["dest"]).read_bytes() == b"%PDF-fake-bytes"
-        assert len(record["sha256"]) == 64
-
-    def test_skips_existing_file(self, tmp_path):
-        dest = tmp_path / "pdfs" / "West_Bengal" / "14547" / "rule_en_32.pdf"
-        dest.parent.mkdir(parents=True)
-        dest.write_bytes(b"already-here")
-
-        probe = _probe(tmp_path, {})  # no routes — must not hit the network
-        record = {
-            "state": "West Bengal",
-            "act_handle": "14547",
-            "instrument_type": "rule",
-            "lang": "en",
-            "filename": "32.pdf",
-            "source_url": "https://indiacode.nic.in/ViewFileUploaded?path=x/rulesindividualfile/&file=32.pdf",
-        }
-        probe.download_instrument(record)
-        assert record["status"] == "skipped_exists"
-        assert probe.session.calls == []
-
-    def test_no_source_url_is_noop(self, tmp_path):
-        probe = _probe(tmp_path, {})
-        record = {"source_url": None}
-        result = probe.download_instrument(record)
-        assert result is record
-        assert probe.session.calls == []
+@pytest.mark.parametrize("body", [b"%PDF-1.7 cut short", b"<!DOCTYPE html><html>error"])
+def test_a_file_that_is_not_whole_is_not_saved(tmp_path, body):
+    records = _probe(tmp_path, FakeSite(body=body)).probe_states(["West Bengal"], max_acts=1)
+    assert {r["status"] for r in records} == {"fetch_error"}
+    assert not list(tmp_path.rglob("*.pdf"))
 
 
-def test_manifest_records_round_trip_through_json(tmp_path):
-    routes = {"handle/123456789/14547": FakeResponse(ACT_DETAIL_HTML)}
-    probe = _probe(tmp_path, routes)
-    probe.probe_states(["West Bengal"], download=False)
-    # Nothing was enumerated (no browse route) so this exercises probe_act
-    # indirectly via a manual call instead — the real integration is covered
-    # by test_full_probe_writes_manifest_and_dedupes_on_rerun above.
-    records = probe.probe_act("West Bengal", "2512", "14547")
-    for r in records:
-        json.dumps(r)  # every field must be JSON-serialisable
+def test_an_existing_file_is_not_fetched_again(tmp_path):
+    record = _probe(tmp_path, FakeSite()).probe_act("West Bengal", "38", "614915")[0]
+    _probe(tmp_path, FakeSite()).download_instrument(record)
+    site = FakeSite()
+    assert _probe(tmp_path, site).download_instrument(record)["status"] == "skipped_exists"
+    assert site.calls == []
+
+
+class TestDSpaceRest:
+    def test_max_items_stops_without_a_completeness_claim(self):
+        api = dspace_rest.DSpaceRest("https://x.gov.in/server/api", session=FakeSite(short=9), sleep=0)
+        assert len(list(api.search("dc.identifier.collection:ACT", max_items=1))) == 1
+
+    def test_an_item_listed_without_files_does_not_read_as_having_none(self):
+        api = dspace_rest.DSpaceRest("https://x.gov.in/server/api", session=FakeSite(), sleep=0)
+        with pytest.raises(KeyError):
+            dspace_rest.files(next(api.search("dc.identifier.collection:ACT")))

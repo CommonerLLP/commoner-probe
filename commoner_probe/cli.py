@@ -5,6 +5,7 @@ import argparse
 import json
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 from . import __version__
@@ -15,6 +16,7 @@ from .answers import extract_answers
 from .arcgis_rest_query import query_layer as arcgis_query_layer
 from .assembly_portal import StateAssemblyCrawler
 from .assembly_portal_registry import NevaPortal, iter_portals
+from .assurances import AssuranceProbe
 from .atr_linkage import extract_atr_linkages
 from .attendance_json_api import AttendanceProbe
 from .audit_pdf_index import CAG_ACCOUNTS_STATES, CAGAccountsProbe, get_state
@@ -26,13 +28,16 @@ from .csr.dpe import SEARCHES, DpeCsrProbe
 from .csr.mca import McaCsrProbe
 from .datamart_file_api import fetch_file as datamart_fetch_file
 from .datamart_file_api import list_path as datamart_list_path
+from .district_handbooks import DistrictHandbooksProbe, IncompleteCatalogue
 from .dmft.mines import MinesDmftProbe
 from .drupal_publication_index import PRS_CRAWL_DELAY_SEC, PrsProbe
 from .dspace import DEFAULT_HANDLE_PREFIX, LegacyDSpaceProbe
+from .dspace_rest import DSpaceRestProbe, IncompleteListing
 from .evidence import build_dmft_evidence_bundle
 from .example_topics import list_example_topics, load_example_topic_text
 from .extract_debates import extract_debates
-from .http_client import make_session
+from .http_client import ChallengeDetected, make_session
+from .invariants import ControlFailed
 from .koha import KohaProbe
 from .ministry_pdf_index import (
     MINISTRY_DDG_PORTALS,
@@ -40,6 +45,7 @@ from .ministry_pdf_index import (
     MinistryDDGProbe,
     get_portal,
 )
+from .ministry_series import MINISTRIES, MinistrySeriesProbe
 from .municipal_budget_index import (
     MAX_MENU_GUIDES,
     MUNICIPAL_BUDGET_PORTALS,
@@ -607,13 +613,31 @@ def dpe_csr_cmd(args: argparse.Namespace) -> None:
         print(json.dumps(record, ensure_ascii=False))
 
 
+def _type_captcha(image: bytes) -> str:
+    """Show the captcha image and return what the person types."""
+    import tempfile
+    import webbrowser
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "captcha.png"
+        path.write_bytes(image)
+        webbrowser.open(path.as_uri())
+        print(f"Captcha image: {path}\nType the characters and press Enter: ",
+              end="", file=sys.stderr, flush=True)
+        return input()
+
+
 def mca_csr_cmd(args: argparse.Namespace) -> None:
     out = Path(args.out)
     years = _split_csv(args.years) or []
     if not years:
         raise SystemExit("--years must contain at least one financial year, e.g. 2022-23")
-    probe = McaCsrProbe(out, sleep=args.sleep)
-    records = probe.probe_years(years, dry_run=args.dry_run)
+    probe = McaCsrProbe(
+        out, sleep=args.sleep, ask_captcha=_type_captcha if args.type_captcha else None)
+    try:
+        records = probe.probe_years(years, dry_run=args.dry_run)
+    except ChallengeDetected as exc:
+        raise SystemExit(str(exc)) from exc
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
 
@@ -978,6 +1002,9 @@ def ministry_ddg_cmd(args: argparse.Namespace) -> None:
     records = probe.probe(years=_split_csv(args.years), dry_run=args.dry_run)
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
+    failed = [record for record in records if record["status"] == "error"]
+    if failed:
+        raise SystemExit(f"{len(failed)} of {len(records)} documents did not arrive. Run the command again")
 
 
 def cag_cmd(args: argparse.Namespace) -> None:
@@ -1092,6 +1119,21 @@ def attendance_cmd(args: argparse.Namespace) -> None:
         print(json.dumps(record, ensure_ascii=False))
 
 
+def dspace_cmd(args: argparse.Namespace) -> None:
+    failed = 0
+    try:
+        probe = DSpaceRestProbe(Path(args.out), args.base_url, args.portal_name, sleep=args.sleep)
+        for record in probe.probe(args.query or "", scope=args.scope, download=args.download,
+                                  dry_run=args.dry_run, max_records=args.max_records,
+                                  page_size=args.page_size):
+            print(json.dumps(record, ensure_ascii=False), flush=True)
+            failed += record["status"] == "error"
+    except (ValueError, IncompleteListing) as exc:
+        raise SystemExit(str(exc)) from exc
+    if failed:
+        raise SystemExit(f"{failed} items have a file that did not arrive. Run the command again")
+
+
 def legacy_dspace_cmd(args: argparse.Namespace) -> None:
     out = Path(args.out)
     probe = LegacyDSpaceProbe(
@@ -1121,6 +1163,7 @@ def koha_cmd(args: argparse.Namespace) -> None:
         per_page=args.per_page,
         embeds=args.embed,
         sleep=args.sleep,
+        log=lambda line: print(line, file=sys.stderr),
         emit=emit,
     )
     result = probe.probe(marc=args.marc, max_records=args.max_records, dry_run=args.dry_run)
@@ -1130,9 +1173,7 @@ def koha_cmd(args: argparse.Namespace) -> None:
             "derived_pages": result.derived_pages,
             "items": result.records,
         }, ensure_ascii=False))
-    else:
-        print(result.report, file=sys.stderr)
-    if result.failed_units:
+    if result.failed_units or result.marc_skipped:
         raise SystemExit(1)
 
 
@@ -1520,6 +1561,8 @@ def _add_indiacode_crawl_args(parser: argparse.ArgumentParser) -> None:
 
 
 def debates_cmd(args: argparse.Namespace) -> None:
+    if args.official and args.house != "rs":
+        raise SystemExit("debates: --official is for the Rajya Sabha. Add --house rs")
     out = Path(args.out)
     loksabhas = [int(x) for x in (_split_csv(args.loksabhas) or ["18"])]
     sessions = [int(x) for x in (_split_csv(args.sessions) or [])] or None
@@ -1533,6 +1576,7 @@ def debates_cmd(args: argparse.Namespace) -> None:
         house=args.house,
         api_url=args.api_url,
         rs_api_url=args.rs_api_url,
+        rs_official=args.official,
     )
     records = probe.probe(
         max_records=args.max_records,
@@ -1541,6 +1585,54 @@ def debates_cmd(args: argparse.Namespace) -> None:
     )
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
+
+
+def assurances_cmd(args: argparse.Namespace) -> None:
+    probe = AssuranceProbe(
+        Path(args.out), house=args.house, sleep=args.sleep,
+        loksabhas=[int(x) for x in _split_csv(args.loksabhas) or []] or None,
+        sessions=[int(x) for x in _split_csv(args.sessions) or []] or None,
+    )
+    failed_files = 0
+    try:
+        for record in probe.probe(download=args.download, dry_run=args.dry_run,
+                                  max_records=args.max_records):
+            print(json.dumps(record, ensure_ascii=False), flush=True)
+            failed_files += "error" in record
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    if failed_files:
+        raise SystemExit(f"{failed_files} assurances have a file that did not arrive. Run the command again. "
+                         f"See {probe.runlog.path}")
+    if set(probe.runlog.statuses) - {"complete"}:
+        raise SystemExit(f"some sessions did not answer. See {probe.runlog.path}")
+
+
+def district_handbooks_cmd(args: argparse.Namespace) -> None:
+    from .nada import NadaApiError
+
+    probe = DistrictHandbooksProbe(Path(args.out), sleep=args.sleep)
+    try:
+        for record in probe.probe(
+            years=[int(y) for y in _split_csv(args.years) or []] or None, state=args.state,
+            district=args.district, max_books=args.max_books, compare_orgi=args.compare_orgi,
+            dry_run=args.dry_run,
+        ):
+            print(json.dumps(record, ensure_ascii=False), flush=True)
+    except (ValueError, LookupError, IncompleteCatalogue, ControlFailed, NadaApiError) as exc:
+        raise SystemExit(f"district-handbooks: {exc}") from exc
+
+
+def ministry_series_cmd(args: argparse.Namespace) -> None:
+    probe = MinistrySeriesProbe(Path(args.out), MINISTRIES[args.ministry], sleep=args.sleep, vantage=args.vantage)
+    counts: Counter[str] = Counter()
+    try:
+        for record in probe.probe(wayback=args.wayback, download=args.download, dry_run=args.dry_run):
+            print(json.dumps(record, ensure_ascii=False), flush=True)
+            counts[f"{record['found_in']} {record['access']}"] += 1
+    except LookupError as exc:
+        raise SystemExit(f"ministry-series: {exc}") from exc
+    print(f"ministry-series: {dict(sorted(counts.items()))}", file=sys.stderr)
 
 
 def academic_jobs_cmd(args: argparse.Namespace) -> None:
@@ -1554,6 +1646,9 @@ def academic_jobs_cmd(args: argparse.Namespace) -> None:
     records = probe.probe(download=not args.no_download, dry_run=args.dry_run)
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
+    # All "host" means that the matcher never fired, not that every employer is the host.
+    counts = Counter(record["named_institution_status"] for record in records)
+    print(f"named institution: {dict(sorted(counts.items()))}", file=sys.stderr)
 
 
 def extract_debates_cmd(args: argparse.Namespace) -> None:
@@ -1914,6 +2009,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated financial years, e.g. 2022-23 or FY 2022-23",
     )
     mca_csr.add_argument("--sleep", type=float, default=2.0)
+    mca_csr.add_argument(
+        "--type-captcha",
+        action="store_true",
+        help="Open each captcha image and wait for you to type it. MCA asks for one per year.",
+    )
     mca_csr.add_argument(
         "--dry-run",
         action="store_true",
@@ -2452,6 +2552,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="Discover source CSV URLs without fetching CSV rows or writing manifest.jsonl.",
     )
     prs.set_defaults(func=prs_cmd)
+
+    dspace = sub.add_parser(
+        "dspace",
+        help="Record items, and files if asked, from a DSpace 7 or later repository's REST API.",
+        epilog=(
+            "example: dspace --out data/elibrary --base-url https://elibrary.sansad.in "
+            "--portal-name elibrary --query 'dc.date.issued:2000-08-11 AND "
+            "dc.identifier.questionnumber:3127' --download"
+        ),
+    )
+    dspace.add_argument("--out", required=True, help="Output directory")
+    dspace.add_argument("--base-url", required=True, help="Repository root, e.g. https://elibrary.sansad.in")
+    dspace.add_argument("--portal-name", required=True, help="Short slug for this repository, e.g. elibrary")
+    dspace.add_argument("--query", help="Solr query, e.g. 'dc.date.issued:2000-08-11'")
+    dspace.add_argument("--scope", help="UUID or handle of one community or collection")
+    dspace.add_argument("--max-records", type=int, help="Stop after N new records")
+    dspace.add_argument("--page-size", type=int, default=100, help="Items per listing page (default: 100)")
+    dspace.add_argument("--sleep", type=float, default=1.0, help="Seconds between requests")
+    dspace.add_argument("--download", action="store_true", help="Save the files too")
+    dspace.add_argument("--dry-run", action="store_true", help="Print the records without writing anything")
+    dspace.set_defaults(func=dspace_cmd)
 
     legacy_dspace = sub.add_parser(
         "legacy-dspace",
@@ -3043,6 +3164,10 @@ def build_parser() -> argparse.ArgumentParser:
     debates.add_argument("--to-date", help="ISO date upper bound (YYYY-MM-DD)")
     debates.add_argument("--max-records", type=int, help="Stop after N new records (smoke-test brake)")
     debates.add_argument("--download", action="store_true", help="Download each day's transcript PDF (+ sha256)")
+    debates.add_argument(
+        "--official", action="store_true",
+        help="Rajya Sabha: read the official date-wise debates, 1952 onwards, in every version",
+    )
     debates.add_argument("--api-url", default=LS_DEBATE_API, help="Override the Lok Sabha debate API base URL.")
     debates.add_argument("--rs-api-url", default=RS_DEBATE_API, help="Override the Rajya Sabha debate API base URL.")
     debates.add_argument("--sleep", type=float, default=0.5)
@@ -3052,6 +3177,52 @@ def build_parser() -> argparse.ArgumentParser:
         help="List candidate sitting dates (from the session catalog) without fetching per-day PDFs.",
     )
     debates.set_defaults(func=debates_cmd)
+
+    assurances = sub.add_parser(
+        "assurances",
+        help="Record the Government Assurances of both houses, their status, and later changes.",
+        epilog="example: assurances --out data/assurances --house ls --loksabhas 18 --sessions 7",
+    )
+    assurances.add_argument("--out", required=True, help="Output corpus directory")
+    assurances.add_argument("--house", choices=["ls", "rs", "both"], default="both")
+    assurances.add_argument("--loksabhas", default="18", help="Comma-separated Lok Sabha numbers, e.g. 17,18")
+    assurances.add_argument("--sessions", help="Comma-separated session numbers. Default: every session")
+    assurances.add_argument("--max-records", type=int, help="Stop after N new or changed records")
+    assurances.add_argument("--download", action="store_true", help="Save the linked PDFs too")
+    assurances.add_argument("--dry-run", action="store_true", help="Print the records without writing anything")
+    assurances.add_argument("--sleep", type=float, default=0.5, help="Seconds between requests")
+    assurances.set_defaults(func=assurances_cmd)
+
+    handbooks = sub.add_parser(
+        "district-handbooks",
+        help="List the District Census Handbooks of 1951 to 2011, and what is missing. No PDFs.",
+        epilog="example: district-handbooks --out data/handbooks --years 2011 --district Ahmadabad --compare-orgi",
+    )
+    handbooks.add_argument("--out", required=True, help="Output corpus directory")
+    handbooks.add_argument("--years", help="Comma-separated census years. Default: 1951 to 2011")
+    handbooks.add_argument("--state", help="State, as that census named it")
+    handbooks.add_argument("--district", help="District, as that census spelled it")
+    handbooks.add_argument("--max-books", type=int, help="Stop after N books")
+    handbooks.add_argument("--compare-orgi", action="store_true",
+                           help="Also look for each district in the Census office's catalogue (one search each)")
+    handbooks.add_argument("--dry-run", action="store_true", help="Print the records without writing anything")
+    handbooks.add_argument("--sleep", type=float, default=1.0, help="Seconds between requests")
+    handbooks.set_defaults(func=district_handbooks_cmd)
+
+    ministry_series = sub.add_parser(
+        "ministry-series",
+        help="List what a ministry publishes: each metric, its levels, its periods, and how to reach it.",
+        epilog="example: ministry-series --out data/wcd-series --ministry wcd --vantage India --wayback",
+    )
+    ministry_series.add_argument("--out", required=True, help="Output corpus directory")
+    ministry_series.add_argument("--ministry", choices=sorted(MINISTRIES), default="wcd")
+    ministry_series.add_argument("--vantage", default="", help="Where you run this, e.g. India. Recorded on each row")
+    ministry_series.add_argument("--wayback", action="store_true",
+                                 help="Also ask the Internet Archive for the first and latest capture (slow)")
+    ministry_series.add_argument("--download", action="store_true", help="Save each document, with its SHA-256")
+    ministry_series.add_argument("--dry-run", action="store_true", help="Print the rows without writing anything")
+    ministry_series.add_argument("--sleep", type=float, default=1.0, help="Seconds between requests")
+    ministry_series.set_defaults(func=ministry_series_cmd)
 
     academic_jobs = sub.add_parser(
         "academic-jobs",

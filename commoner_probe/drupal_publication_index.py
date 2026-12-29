@@ -37,7 +37,10 @@ from .http_client import get_capped, make_session
 BASE_URL = "https://prsindia.org"
 PRS_CRAWL_DELAY_SEC = 10.0
 
-_CSV_DOWNLOAD_RE = re.compile(r"window\.open\('(/mptrack/download\?file_path=([^']+\.csv))'")
+# The link names the CSV by number (`id=25`). Older pages name it by file path.
+_CSV_DOWNLOAD_RE = re.compile(
+    r"window\.open\('(/mptrack/download\?(?:id=\d+|file_path=([^']+\.csv)))'"
+)
 
 BILL_TRACK_PATH = "/billtrack"
 
@@ -216,6 +219,8 @@ def parse_mptrack_download(page_html: str) -> tuple[str, str]:
     if not match:
         raise ValueError("PRS MP Track page did not expose a CSV download link")
     raw_path = unescape(match.group(1))
+    if match.group(2) is None:
+        return raw_path, raw_path
     file_path = unescape(match.group(2))
     # The page sometimes exposes file_path already percent-encoded (%2F
     # separators); decode first so quoting cannot double-encode to %252F.

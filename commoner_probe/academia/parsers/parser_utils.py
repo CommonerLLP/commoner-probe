@@ -118,7 +118,9 @@ _NONFAC_RE   = re.compile(
     r"|\btechnician\b|\bweb\s+developer\b|\benergy\s+(?:manager|engineer)\b"
     r"|\bsecurity\s+(?:analyst|engineer)\b|\balumni\s+relations\b"
     r"|\bfire\s+safety\b|\boffice\s+executive\b|\bmedical\s+officer\b"
-    r"|\bconsultant\b",
+    r"|\bconsultant\b|\baccountant\b|\bphysical\s+training\s+instructor\b"
+    r"|\blibrary\s+trainee\b|\boperations\s+manager\b|\bproject\s+attendant\b"
+    r"|\bscience\s+communication\s+officer\b",
     re.I,
 )
 _CONTRACT_SIGNALS = re.compile(r"\bguest\b|\bad[- ]?hoc\b|\bcontractual\b|\bvisiting\b|\btenure[- ]track\b|\bregular\b|\bpermanent\b", re.I)

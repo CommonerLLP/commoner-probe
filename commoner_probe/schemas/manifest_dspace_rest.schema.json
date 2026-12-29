@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CommonerLLP/commoner-probe/schemas/v1/manifest_dspace_rest.json",
+  "title": "manifest.jsonl — item of a DSpace 7+ repository",
+  "description": "One item read through a DSpace 7 or later REST API, with its metadata as published and a list of its files.",
+  "type": "object",
+  "required": [
+    "key",
+    "kind",
+    "record_type",
+    "source",
+    "portal_name",
+    "handle",
+    "uuid",
+    "metadata",
+    "files",
+    "downloads",
+    "status",
+    "probed_at"
+  ],
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^DSPACE_REST\\|[a-z0-9-]+\\|.+$"
+    },
+    "kind": {
+      "type": "string",
+      "const": "dspace_rest_item"
+    },
+    "record_type": {
+      "type": "string",
+      "const": "dspace_rest_item"
+    },
+    "source": {
+      "type": "string",
+      "format": "uri"
+    },
+    "portal_name": {
+      "type": "string"
+    },
+    "handle": {
+      "type": "string"
+    },
+    "uuid": {
+      "type": "string"
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "issue_date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "dc.date.issued as published. It can be a year alone."
+    },
+    "type": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Every metadata field as published, each a list of values.",
+      "additionalProperties": {
+        "type": "array"
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "uuid",
+          "name",
+          "url"
+        ],
+        "properties": {
+          "uuid": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "md5": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's checksum of the stored file. Some servers change a PDF as they send it."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      }
+    },
+    "downloads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "uuid",
+          "dest",
+          "sha256"
+        ],
+        "properties": {
+          "uuid": {
+            "type": "string"
+          },
+          "dest": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "dry_run",
+        "metadata_only",
+        "downloaded",
+        "no_files",
+        "error"
+      ]
+    },
+    "error": {
+      "type": "string"
+    },
+    "probed_at": {
+      "type": "string"
+    }
+  }
+}

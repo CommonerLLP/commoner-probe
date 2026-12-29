@@ -15,6 +15,7 @@ parsers need). Two differences from the origin:
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -169,6 +170,7 @@ def _strip_pagination_noise(text: str) -> str:
     return text
 
 
+@functools.lru_cache(maxsize=256)  # the parser and the record both read it
 def _extract(pdf_path: Path, *, layout: bool) -> str | None:
     """The shared pdftotext -> pdfminer chain, with this package's noise strip.
 
@@ -252,8 +254,11 @@ DEADLINE_RES = [
 ]
 
 
-def find_deadline(text: str) -> str | None:
-    floor_year = max(_HARD_FLOOR_DEADLINE_YEAR, datetime.now(timezone.utc).year - 1)
+def find_deadline(text: str, *, any_year: bool = False) -> str | None:
+    """The stated last date, as printed. A date before last year is skipped unless
+    ``any_year``, because a current document can quote an old call's date."""
+    floor_year = 0 if any_year else max(
+        _HARD_FLOOR_DEADLINE_YEAR, datetime.now(timezone.utc).year - 1)
     text = re.sub(r"[ \t]+", " ", text)
     for r in DEADLINE_RES:
         for m in r.finditer(text):
@@ -277,6 +282,8 @@ def find_deadline(text: str) -> str | None:
 ROLLING_RES = [
     re.compile(r"\brolling\s+(?:advertisement|call|recruitment|mode)\b", re.I),
     re.compile(r"\b(?:open|accepted)\s+until\s+(?:the\s+)?(?:position|post)s?\s+(?:is|are)\s+filled\b", re.I),
+    # "Application for the faculty position is accepted throughout the year" (IIT Kanpur).
+    re.compile(r"\baccepted\s+throughout\s+the\s+year\b", re.I),
     re.compile(r"\bthere\s+is\s+no\s+(?:last\s+date|closing\s+date|deadline)\b", re.I),
     # "Post-Doctoral Research Fellowship (Rolling)" — IITH marks the whole call
     # in its title and says nothing else about it.
@@ -307,10 +314,13 @@ def read_deadline(text: str | None) -> tuple[str | None, str]:
 
     ``text`` is None when no document was opened. That is a different fact from
     a document that carries no date, and this function keeps them apart.
+
+    A printed last date comes before any rolling wording, however old it is. A dated
+    call can name a different, rolling one: IIT Goa's 2021 special drive does.
     """
     if not text or not text.strip():
         return None, "not_examined"
-    raw = find_deadline(text)
+    raw = find_deadline(text) or find_deadline(text, any_year=True)
     if raw:
         return raw, "read"
     if find_rolling(text):
@@ -333,6 +343,17 @@ def parse_deadline_iso(raw: str | None) -> str | None:
         except ValueError:
             pass
     return None
+
+
+def read_closing_date(text: str | None) -> tuple[str | None, str]:
+    """Return ``(iso_date, status)`` for one document's text.
+
+    A date that cannot be written as ISO is not published. The document was read and
+    gave no usable date, so its status is ``not_found``.
+    """
+    raw, status = read_deadline(text)
+    closing = parse_deadline_iso(raw)
+    return closing, "not_found" if raw and not closing else status
 
 
 CATEGORY_COUNT_RE = re.compile(

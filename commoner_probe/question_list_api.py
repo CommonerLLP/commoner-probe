@@ -38,7 +38,7 @@ from typing import Any, Iterator
 from urllib.parse import urlencode
 
 from .base import safe_filename_segment
-from .http_client import get_capped, make_session
+from .http_client import get_capped, is_saved_web_page, is_web_page, make_session, refuse_web_page
 from .parliament_qa_api import date_in_range
 from .runlog import RunLog
 from .textparse import extract_pdf_text
@@ -365,7 +365,10 @@ class QuestionsListProbe:
                 except json.JSONDecodeError:
                     continue
                 if rec.get("kind") == "question_list" and rec.get("key"):
-                    seen[str(rec["key"])] = self._resume_status(rec)
+                    status = self._resume_status(rec)
+                    if rec.get("pdf_path") and is_saved_web_page(self.out_dir / rec["pdf_path"]):
+                        status = "download_error"
+                    seen[str(rec["key"])] = status
         return seen
 
     @staticmethod
@@ -464,11 +467,12 @@ class QuestionsListProbe:
         return _normalise_docs(r.json())
 
     def _download_pdf(self, url: str, dest: Path) -> tuple[str | None, str | None]:
-        if dest.exists() and dest.stat().st_size > 1000:
-            body = dest.read_bytes()
+        if (dest.exists() and dest.stat().st_size > 1000
+                and not is_web_page(body := dest.read_bytes())):
             return str(dest.relative_to(self.out_dir)), hashlib.sha256(body).hexdigest()
         try:
             body = get_capped(self.session, url, headers=PDF_HEADERS, timeout=120)
+            refuse_web_page(body, url)
         except Exception as exc:  # noqa: BLE001
             self.runlog.record_error(f"download:{url}", exc)
             return None, None

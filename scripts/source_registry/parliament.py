@@ -202,6 +202,11 @@ def _question_lists(house: str) -> list[dict]:
     return []
 
 
+# Transcripts can appear more than a week late: on 2026-12-29 the last five
+# Lok Sabha sittings had none. SessionAware judges the lag.
+_DEBATE_SITTINGS = 15
+
+
 def _debates(house: str) -> list[dict]:
     """Return the newest sitting's debate records.
 
@@ -211,7 +216,7 @@ def _debates(house: str) -> list[dict]:
     earlier one, as does a sitting whose lookup fails; when every sitting
     fails, the last error propagates."""
     error: Exception | None = None
-    for entry, day in _house_sittings(house, 5):
+    for entry, day in _house_sittings(house, _DEBATE_SITTINGS):
         kwargs = {"loksabhas": [entry.loksabha]} if house == "ls" else {}
         probe = DebateProbe(SCRATCH / f"debates-{house}-{day}", house=house,
                             sessions=[entry.session], from_date=day, to_date=day,

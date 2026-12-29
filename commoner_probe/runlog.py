@@ -187,8 +187,9 @@ class RunLog:
         """Run outcome from what the crawl actually recorded.
 
         Bucket attempts are the evidence when a crawler logs them: every
-        bucket erroring is a failed run, some erroring is partial. A
-        crawler that logs no buckets falls back to ``record_error``.
+        bucket erroring is a failed run, some erroring is partial. An error
+        outside the buckets, such as a file that did not arrive, also makes
+        a run partial. A crawler that logs no buckets falls back to ``record_error``.
         ``added`` is deliberately not consulted — a quiet member and a
         broken crawl both add nothing, which is the confusion this
         field exists to end.
@@ -199,7 +200,7 @@ class RunLog:
             failed = sum(1 for b in buckets if b.get("error"))
             if failed == len(buckets):
                 return "failed"
-            return "partial" if failed else "complete"
+            return "partial" if failed or self._run.errors else "complete"
         return "failed" if self._run.errors else "complete"
 
     def finish(self, *, added: int) -> str:
