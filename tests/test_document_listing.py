@@ -122,6 +122,13 @@ def test_a_new_edition_at_the_same_address_does_not_replace_the_old_one(run):
     assert (run.out / second[0]["path"]).read_bytes() == newer
 
 
+def test_two_editions_at_one_address_on_one_page_are_both_listed(run):
+    older = card("India External Debt - A Status Report 2024-25", "09.09.2025", "IED.pdf")
+    rows, code = run(Site({LISTING: page(STATUS, older, older)}))
+    assert code == 0
+    assert [r["published"] for r in rows] == ["2026-09-28", "2025-09-09"]
+
+
 @pytest.mark.parametrize("body, reason", [
     (b"<!doctype html><html>Error</html>", "web page"), (PDF[:-7], "cut short"), (None, "404")])
 def test_a_file_that_does_not_arrive_whole_is_an_error_and_the_rest_go_on(run, body, reason):

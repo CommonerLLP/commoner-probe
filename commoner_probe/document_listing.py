@@ -59,7 +59,7 @@ def documents(html: str, page_url: str) -> list[dict[str, Any]]:
     if not _CARD_TITLE.search(html):
         return [{"title": row["title"], "url": row["url"], "published": None}
                 for row in parse_document_table(html, page_url)]
-    found: dict[str, dict[str, Any]] = {}
+    found: dict[tuple[str, str | None], dict[str, Any]] = {}
     for card in _CARD_START.split(html)[1:]:
         title = " ".join(unescape(re.sub(r"<[^>]+>", " ", _CARD_TITLE.search(card)[1])).split())
         date = _CARD_DATE.search(card)
@@ -68,7 +68,7 @@ def documents(html: str, page_url: str) -> list[dict[str, Any]]:
         for url in links or [None]:
             row = {"title": title or None, "url": url,
                    "published": f"{date[3]}-{date[2]}-{date[1]}" if date else None}
-            found.setdefault(url or f"{title}|{row['published']}", row)
+            found.setdefault((url or title, row["published"]), row)
     return list(found.values())
 
 
