@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.34.0 — 2026-12-29
+
+This release is a MINOR. It adds a command. Nothing is renamed or removed.
+
+### Added
+
+- **`dataverse`.** Lists the files of one dataset in Harvard Dataverse, or in any other
+  Dataverse repository, and saves them. Each file must match the stated size and
+  checksum. For a table it saves the uploaded file, because the stated checksum is not
+  that of the copy that Dataverse serves by default.
+
 ## 0.33.0 — 2026-12-29
 
 **A web page can no longer be saved under a document's name.** Some servers

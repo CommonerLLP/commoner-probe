@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CommonerLLP/commoner-probe/schemas/v1/manifest_dataverse.json",
+  "title": "manifest.jsonl — file of a Dataverse dataset",
+  "description": "One file of one dataset. A later run adds a row only when something changed, so the last row for a key is the current one.",
+  "type": "object",
+  "required": [
+    "key",
+    "run_id",
+    "kind",
+    "record_type",
+    "source",
+    "host",
+    "doi",
+    "dataset_title",
+    "dataset_version",
+    "released_at",
+    "license",
+    "license_url",
+    "terms_of_use",
+    "file_id",
+    "name",
+    "directory",
+    "content_type",
+    "bytes",
+    "checksum_type",
+    "checksum",
+    "restricted",
+    "url",
+    "status",
+    "path",
+    "sha256",
+    "verified_by",
+    "probed_at"
+  ],
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^DATAVERSE\\|[^|]+\\|doi:10\\.[^|]+\\|[0-9]+$"
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "kind": {
+      "const": "dataverse_file"
+    },
+    "record_type": {
+      "const": "dataverse_file"
+    },
+    "source": {
+      "type": "string",
+      "format": "uri"
+    },
+    "host": {
+      "type": "string"
+    },
+    "doi": {
+      "type": "string"
+    },
+    "dataset_title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "dataset_version": {
+      "type": "string"
+    },
+    "released_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "license": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "license_url": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "terms_of_use": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "file_id": {
+      "type": "integer"
+    },
+    "name": {
+      "type": "string",
+      "description": "For a table, the name of the uploaded file."
+    },
+    "directory": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The folder inside the dataset."
+    },
+    "content_type": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "As the dataset states it. For a table, the size of the upload."
+    },
+    "checksum_type": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "checksum": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "As the dataset states it."
+    },
+    "restricted": {
+      "type": "boolean"
+    },
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "listed",
+        "downloaded",
+        "restricted",
+        "error",
+        "dry_run"
+      ],
+      "description": "restricted: the owner must grant access, so no download was tried."
+    },
+    "path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "verified_by": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The checksum type that the saved file matched, or size when the dataset states no checksum. null: nothing was saved."
+    },
+    "error": {
+      "type": "string"
+    },
+    "probed_at": {
+      "type": "string"
+    }
+  }
+}

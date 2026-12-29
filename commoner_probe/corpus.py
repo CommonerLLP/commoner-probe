@@ -57,6 +57,7 @@ from .records import (
     ManifestCkanResourceRecord,
     ManifestCommitteeReportRecord,
     ManifestCourtRecord,
+    ManifestDataverseRecord,
     ManifestDchbTownReleaseRecord,
     ManifestDoePayAllowancesRecord,
     ManifestDpeCsrRecord,
@@ -276,6 +277,12 @@ class Corpus:
         for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
             if d.get("kind") in ("census_handbook_district", "census_handbook_book"):
                 yield ManifestCensusHandbookRecord.from_dict(d)
+
+    def manifest_dataverse(self) -> Iterator[ManifestDataverseRecord]:
+        """Stream the files of Dataverse datasets. The last row for a key is the current one."""
+        for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
+            if d.get("kind") == "dataverse_file":
+                yield ManifestDataverseRecord.from_dict(d)
 
     def manifest_ministry_series(self) -> Iterator[ManifestMinistrySeriesRecord]:
         """Stream the series that a ministry publishes, one row for each check."""
@@ -577,6 +584,7 @@ class Corpus:
         "manifest_academic_jobs": "manifest_academic_jobs",
         "manifest_floor_debates": "manifest_floor_debates",
         "manifest_govt_assurances": "manifest_govt_assurance",
+        "manifest_dataverse": "manifest_dataverse",
         "manifest_ministry_series": "manifest_ministry_series",
         "manifest_census_handbooks": "manifest_census_handbook",
         "manifest_bills": "manifest_bills",

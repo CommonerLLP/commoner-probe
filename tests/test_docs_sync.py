@@ -109,6 +109,7 @@ class CliCommandSyncTests(unittest.TestCase):
                 "debates",
                 "district-handbooks",
                 "ministry-series",
+                "dataverse",
                 "bills",
                 "udise-docs",
                 "mirror",
