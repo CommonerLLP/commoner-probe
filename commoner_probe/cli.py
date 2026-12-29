@@ -1601,10 +1601,11 @@ def assurances_cmd(args: argparse.Namespace) -> None:
             failed_files += "error" in record
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
+    if failed_files:
+        raise SystemExit(f"{failed_files} assurances have a file that did not arrive. Run the command again. "
+                         f"See {probe.runlog.path}")
     if set(probe.runlog.statuses) - {"complete"}:
         raise SystemExit(f"some sessions did not answer. See {probe.runlog.path}")
-    if failed_files:
-        raise SystemExit(f"{failed_files} assurances have a file that did not arrive. Run the command again")
 
 
 def district_handbooks_cmd(args: argparse.Namespace) -> None:

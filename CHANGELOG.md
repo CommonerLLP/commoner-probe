@@ -94,6 +94,8 @@ Nothing is renamed or removed.
   file.** A run that stops midway keeps its records.
 - **`ministry-ddg` goes on after a file that fails.** The file gets an `error` row, and
   the command exits 1. It used to stop and record nothing.
+- **A run with a file that did not arrive is now `partial` in `_runs.jsonl`.** It was
+  `complete` for `debates` and `questions-list`. Check the `errors` of older runs.
 - **`koha` sends progress lines to stderr.** Its stdout carries only records.
 
 ### Fixed

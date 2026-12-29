@@ -21,7 +21,7 @@
     "status": {
       "type": "string",
       "enum": ["complete", "partial", "failed"],
-      "description": "Run outcome. 'failed' = every bucket errored (or, for crawlers that log no buckets, at least one recorded error); 'partial' = some buckets errored; 'complete' = none did. Derived from bucket attempts, never from `added` — a quiet source and a broken crawl both add nothing. NOT required: corpora written before this field existed have no value, and rejecting them would break `validate` on every legacy corpus and contradict the pre-status audit workflow in docs/SCHEMAS.md. Absent means unaudited, not clean."
+      "description": "Run outcome. 'failed' = every bucket errored (or, for crawlers that log no buckets, at least one recorded error); 'partial' = some buckets errored, or a file did not arrive; 'complete' = none did. Derived from bucket attempts, never from `added` — a quiet source and a broken crawl both add nothing. NOT required: corpora written before this field existed have no value, and rejecting them would break `validate` on every legacy corpus and contradict the pre-status audit workflow in docs/SCHEMAS.md. Absent means unaudited, not clean."
     },
     "errors": {
       "type": "array",

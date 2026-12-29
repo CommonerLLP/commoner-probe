@@ -143,6 +143,7 @@ def test_a_session_that_fails_or_lists_short_is_not_an_empty_one(run):
 def test_files_are_saved_once_and_a_bad_one_is_asked_for_again(run):
     records, code = run(Site(rs=[rs_row()], body=b"<html>no"), "--house", "rs", "--download")
     assert "error" in records[0] and "did not arrive" in code
+    assert json.loads((run.out / "_runs.jsonl").read_text())["status"] == "partial"
     site = Site(rs=[rs_row()])
     (record,), code = run(site, "--house", "rs", "--download")
     assert not code and (run.out / record["documents"][0]["path"]).read_bytes() == PDF

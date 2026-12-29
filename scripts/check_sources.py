@@ -771,7 +771,7 @@ def _previous_fail_kind(prev: Mapping) -> str | None:
 
 
 def resolve(observations: Mapping[str, Observation], *, committed: dict, state: dict,
-            registry_ids: Collection[str], today: date,
+            registry_ids: Collection[str], today: date, partial: bool = False,
             ) -> tuple[dict, dict, list[Transition], list[str]]:
     """Return (new_committed, new_state, transitions_vs_committed, pending_ids).
 
@@ -779,13 +779,17 @@ def resolve(observations: Mapping[str, Observation], *, committed: dict, state: 
     from the committed entry when it holds the new status, and otherwise from
     this run. A remembered reason gives way to this run's reason when its
     category changes (see _reason_category), so a source that stays stale with
-    a growing lag produces no diff. Neither input is modified."""
+    a growing lag produces no diff. Neither input is modified.
+
+    A *partial* check leaves `last_run` alone. That date says how old every entry
+    can be, and a partial check did not look at the others."""
     old_sources = committed["sources"]
     new_sources = {sid: dict(entry) for sid, entry in old_sources.items()
                    if sid in registry_ids}
     new_state = copy.deepcopy(state) if state else {}
     new_state["version"] = 1
-    new_state["last_run"] = today.isoformat()
+    if not partial:
+        new_state["last_run"] = today.isoformat()
     state_sources = new_state.setdefault("sources", {})
     pending: list[str] = []
 
@@ -1091,7 +1095,7 @@ def main(argv: Sequence[str] | None = None, *, registry: Sequence[Source] | None
 
     new_committed, new_state, transitions, pending = resolve(
         observations, committed=committed, state=state,
-        registry_ids={s.id for s in registry}, today=today)
+        registry_ids={s.id for s in registry}, today=today, partial=bool(args.only))
     _write_if_changed(args.sources_json, render_committed(new_committed))
     _write_if_changed(args.state, json.dumps(new_state, indent=2, sort_keys=True) + "\n")
     if args.summary:

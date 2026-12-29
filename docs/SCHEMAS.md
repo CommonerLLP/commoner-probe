@@ -293,7 +293,7 @@ Produced by `commoner_probe/runlog.py`.
 | `started_at` | string | yes | ISO datetime | runlog.py:102 |
 | `ended_at` | string\|null | yes | ISO datetime; `null` if run did not finish | runlog.py:103 |
 | `added` | integer | yes | Records added in this run | runlog.py:104 |
-| `status` | string | yes | `"complete"` \| `"partial"` \| `"failed"`. Run outcome derived from `bucket_attempts` — every bucket errored is `failed`, some is `partial`. Crawlers that log no buckets fall back to `errors`. Never derived from `added`: a quiet source and a broken crawl both add nothing | runlog.py:110 |
+| `status` | string | yes | `"complete"` \| `"partial"` \| `"failed"`. Run outcome derived from `bucket_attempts` — every bucket errored is `failed`, some is `partial`. A file that did not arrive also makes a run `partial`. Crawlers that log no buckets fall back to `errors`. Never derived from `added`: a quiet source and a broken crawl both add nothing | runlog.py:110 |
 | `errors` | object[] | yes | `[{where: str, error: str}, ...]`; empty list if clean | runlog.py:105 |
 | `bucket_attempts` | object[] | yes | Per-bucket attempt log; schema is free-form. See conventional keys below | runlog.py:106-111 |
 | `elapsed_ms` | number | yes | Wall-clock milliseconds | runlog.py:183 |

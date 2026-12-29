@@ -1566,6 +1566,14 @@ def test_removed_ids_drop_out_with_a_transition_and_unobserved_ids_stay():
     assert transitions == [cs.Transition("gone", "stale", None, "removed from the registry")]
 
 
+def test_a_partial_check_does_not_make_the_other_entries_look_new():
+    old = {"version": 1, "last_run": "2026-09-01", "sources": {}}
+    kwargs = dict(committed={"geo_fenced": {}, "sources": {}}, state=old, registry_ids={"a"}, today=date(2026, 10, 5))
+    _, state, _, _ = cs.resolve({"a": obs("a", cs.FRESH)}, partial=True, **kwargs)
+    assert state["last_run"] == "2026-09-01" and state["sources"]["a"]["status"] == "fresh"
+    assert cs.resolve({"a": obs("a", cs.FRESH)}, **kwargs)[1]["last_run"] == "2026-10-05"
+
+
 def test_geo_fenced_list_passes_through_and_sets_the_manual_reason():
     master = {"geo_fenced": {"h.example": {"note": "n", "verified": "2026-08-14"}}, "sources": {}}
     committed, state, transitions, _ = do_resolve(
