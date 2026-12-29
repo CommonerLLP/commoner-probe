@@ -209,3 +209,31 @@ class TestAPositiveControlPrecedesAnyClaimOfAbsence:
 
         assert_finds(_endless, "GO 84")
         assert len(pulled) == 1, f"pulled {len(pulled)} items to check one"
+
+
+def _zip(path, *names):
+    import zipfile
+    with zipfile.ZipFile(path, "w") as archive:
+        for name in names:
+            archive.writestr(name, "x")
+    return path
+
+
+def test_an_archive_read_to_its_first_member_raises(tmp_path):
+    from commoner_probe.invariants import PartialArchive, archive_members, require_all_members
+
+    names = [f"part{n}.CSV" for n in range(7)]
+    path = _zip(tmp_path / "enrolment.zip", *names, "readme.txt", "__MACOSX/._part0.CSV")
+    members = archive_members(path, suffix=".csv")
+    assert members == names
+    with pytest.raises(PartialArchive, match=r"enrolment\.zip: read 1 of 7 .*not read: part1\.CSV"):
+        require_all_members(members, members[:1], archive=path)
+    require_all_members(members, reversed(members), archive=path)
+
+
+def test_an_archive_with_no_matching_member_raises(tmp_path):
+    from commoner_probe.invariants import PartialArchive, archive_members
+
+    path = _zip(tmp_path / "a.zip", "readme.txt")
+    with pytest.raises(PartialArchive, match="no .csv among 1"):
+        archive_members(path, suffix=".csv")

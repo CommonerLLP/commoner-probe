@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Four invariants that decide whether an acquisition result can be trusted.
+"""Five invariants that decide whether an acquisition result can be trusted.
 
 Every one of these is drawn from a defect that produced a **plausible,
 complete-looking result** rather than an error. That is the only failure class
@@ -17,12 +17,16 @@ next acquisition inherits them instead of relearning them.
 2. **Verify saturation with a different query shape.** :func:`saturation`.
 3. **One bad unit must not zero the collection.** :func:`collect`.
 4. **A positive control precedes any claim of absence.** :func:`assert_finds`.
+5. **Read every member of an archive.** :func:`archive_members`,
+   :func:`require_all_members`.
 """
 
 from __future__ import annotations
 
+import zipfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 #: Sentinel for "the iterator yielded nothing", so a legitimately falsey first
@@ -32,6 +36,10 @@ _NOTHING = object()
 
 class PartialCoverage(RuntimeError):
     """A column map and the source disagree about which columns exist."""
+
+
+class PartialArchive(PartialCoverage):
+    """A reader took fewer members from an archive than the archive holds."""
 
 
 class ControlFailed(RuntimeError):
@@ -94,6 +102,41 @@ def require_full_coverage(
     if vanished:
         parts.append("mapped but not served: " + ", ".join(vanished))
     raise PartialCoverage("; ".join(parts))
+
+
+def archive_members(path: str | Path, *, suffix: str = "") -> list[str]:
+    """The files in a zip archive whose names end with *suffix*, in any case.
+
+    List them before reading, and give the list to :func:`require_all_members`.
+    No match raises ``PartialArchive``: an empty list would agree with a reader
+    that read nothing.
+    """
+    with zipfile.ZipFile(path) as archive:
+        names = [i.filename for i in archive.infolist() if not i.is_dir()]
+    # macOS adds a __MACOSX/ copy of each file's metadata under the same suffix.
+    members = [n for n in names if n.lower().endswith(suffix.lower()) and not n.startswith("__MACOSX/")]
+    if not members:
+        raise PartialArchive(f"{Path(path).name}: no {suffix or 'file'} among {len(names)} member(s)")
+    return members
+
+
+def require_all_members(expected: Iterable[str], read: Iterable[str], *, archive: str | Path = "") -> None:
+    """Raise unless the members read are the members the archive holds.
+
+    India's school census splits some years into seven files, one per group of
+    states. A converter that opened ``members[0]`` kept 21.7% of 2021-22 and
+    reported success. Every row was real, and eight large states were absent.
+    """
+    want, got = set(expected), set(read)
+    missing, extra = sorted(want - got), sorted(got - want)
+    if not missing and not extra:
+        return
+    parts = [f"{Path(archive).name or 'archive'}: read {len(got & want)} of {len(want)} member(s)"]
+    if missing:
+        parts.append("not read: " + ", ".join(missing))
+    if extra:
+        parts.append("read but not listed: " + ", ".join(extra))
+    raise PartialArchive(". ".join(parts))
 
 
 @dataclass(frozen=True)
