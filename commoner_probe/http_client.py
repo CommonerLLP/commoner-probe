@@ -682,6 +682,22 @@ if requests is not None:
     from urllib3.connectionpool import HTTPSConnectionPool
     from urllib3.util.ssl_ import create_urllib3_context, resolve_cert_reqs
 
+    def _guard_every_hop(session: Any) -> Any:
+        """Check each address that *session* sends to, and so each redirect.
+
+        requests follows a redirect inside ``Session.send``. A check of the first
+        address alone let a public host redirect to a private one.
+        """
+        send = session.send
+
+        def guarded_send(request: Any, **kwargs: Any) -> Any:
+            if not is_safe_url(request.url):
+                raise ValueError(f"URL rejected by SSRF guard: {request.url}")
+            return send(request, **kwargs)
+
+        session.send = guarded_send
+        return session
+
     try:
         from requests_cache import CachedSession  # type: ignore[import]
 
@@ -693,14 +709,14 @@ if requests is not None:
                 stale_if_error=True,
             )
             s.headers.update({"User-Agent": USER_AGENT})
-            return s
+            return _guard_every_hop(s)
 
     except ImportError:
 
         def _make_base_session() -> Any:  # type: ignore[misc]
             s = requests.Session()
             s.headers.update({"User-Agent": USER_AGENT})
-            return s
+            return _guard_every_hop(s)
 
     class _TlsContextAdapter(HTTPAdapter):
         """An adapter that connects with one prepared SSL context."""

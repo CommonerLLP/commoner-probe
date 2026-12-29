@@ -21,6 +21,12 @@ This release is a MINOR. Nothing is renamed or removed.
   `holdings_count` values were too low. It asks the source only for the titles whose
   count changed. The run report says how many changed.
 
+### Fixed
+
+- **A redirect to a private address is refused.** With `commoner-probe[http]`, only the
+  first address was checked. A site could redirect a request to a machine on your own
+  network. The client without the extra already checked each redirect.
+
 ## 0.34.0 — 2026-12-29
 
 This release is a MINOR. It adds a command. Nothing is renamed or removed.
