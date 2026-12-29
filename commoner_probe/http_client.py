@@ -798,7 +798,10 @@ if requests is not None:
             # Needed by API sources that take POST (api.indiankanoon.org).
             return self._request("POST", url, respect_robots=respect_robots, **kwargs)
 
-        def _request(self, method: str, url: str, *, respect_robots: bool = True, **kwargs: Any) -> Any:
+        def _request(self, method: str, url: str, *, respect_robots: bool = True,
+                     max_attempts: int = MAX_RETRIES, **kwargs: Any) -> Any:
+            """``max_attempts=1`` suits a request that is slow or heavy to answer,
+            where the caller decides whether to ask again."""
             if not is_safe_url(url):
                 raise ValueError(f"URL rejected by SSRF guard: {url}")
             # ``respect_robots=False`` is an explicit, per-call opt-out for
@@ -821,7 +824,7 @@ if requests is not None:
             if self._verify is not None:
                 kwargs.setdefault("verify", self._verify)
             last_exc: Exception | None = None
-            for attempt in range(MAX_RETRIES):
+            for attempt in range(max_attempts):
                 try:
                     resp = self._session.request(method, url, **kwargs)
                     if (
@@ -834,13 +837,13 @@ if requests is not None:
                         # request left to make — a persistent 429 with
                         # Retry-After: 30 burned 30s after the budget was spent
                         # (Codex, PR #97).
-                        if attempt < MAX_RETRIES - 1:
+                        if attempt < max_attempts - 1:
                             time.sleep(_retry_delay(attempt, resp))
                         continue
                     return resp
                 except requests.RequestException as exc:
                     last_exc = exc
-                    if attempt < MAX_RETRIES - 1:
+                    if attempt < max_attempts - 1:
                         time.sleep(_retry_delay(attempt, None))
             raise last_exc or RuntimeError(f"max retries exceeded for {url}")
 
