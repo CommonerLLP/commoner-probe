@@ -1129,7 +1129,7 @@ def document_listing_cmd(args: argparse.Namespace) -> None:
         for record in probe.probe(match=args.match, download=args.download, dry_run=args.dry_run):
             print(json.dumps(record, ensure_ascii=False), flush=True)
             failed += record["status"] == "error"
-    except (ValueError, OSError, LookupError, re.error, ChallengeDetected) as exc:
+    except (ValueError, OSError, LookupError, re.error, RuntimeError) as exc:
         raise SystemExit(f"document-listing: {exc}") from exc
     if failed or set(probe.runlog.statuses) - {"complete"}:
         raise SystemExit(f"document-listing: a file did not arrive. Run the command again. See {probe.runlog.path}")

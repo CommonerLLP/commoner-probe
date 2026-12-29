@@ -10,6 +10,7 @@ import pytest
 
 from commoner_probe import cli, document_listing, schemas
 from commoner_probe.corpus import Corpus
+from commoner_probe.http_client import StdlibResponse
 
 jsonschema = pytest.importorskip("jsonschema")
 LISTING = "https://dea.gov.in/reports-external-debt"
@@ -35,34 +36,19 @@ STATUS = card("India External Debt - A Status Report 2025-26", "28.09.2026", "IE
 SHEETS = card("Statement I of India&#039;s quarterly debt", "31.12.2024", "Statement%20I.xlsx")
 
 
-class Resp:
-    encoding = "utf-8"
-
-    def __init__(self, url, body, status=200):
-        self.url, self.body, self.status_code, self.headers = url, body, status, {}
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise OSError(f"HTTP {self.status_code}")
-
-    def iter_content(self, chunk_size=1):
-        yield self.body
-
-    def close(self):
-        pass
-
-
 class Site:
-    def __init__(self, answers, moved=None):
-        self.answers, self.moved, self.asked = answers, moved or {}, []
+    """It answers with the client's smaller response, the one a plain install has."""
+
+    def __init__(self, answers, moved=None, headers=None):
+        self.answers, self.moved, self.headers, self.asked = answers, moved or {}, headers, []
 
     def get(self, url, **kwargs):
         self.asked.append(url)
         url = self.moved.get(url, url)
         body = self.answers.get(url)
         if body is None:
-            return Resp(url, b"gone", 404)
-        return Resp(url, body if isinstance(body, bytes) else body.encode())
+            return StdlibResponse(url, 404, b"gone")
+        return StdlibResponse(url, 200, body if isinstance(body, bytes) else body.encode(), self.headers)
 
 
 def site(**changes):
@@ -128,6 +114,15 @@ def test_two_editions_at_one_address_on_one_page_are_both_listed(run):
     rows, code = run(Site({LISTING: page(STATUS, older, older)}))
     assert code == 0
     assert [r["published"] for r in rows] == ["2026-09-28", "2025-09-09"]
+
+
+@pytest.mark.parametrize("stated, encoding", [
+    (None, "utf-8"), ("text/html", "utf-8"), ("text/html; charset=utf-16", "utf-16")])
+def test_a_hindi_title_is_read_in_the_encoding_the_site_states(run, stated, encoding):
+    title = "भारत का विदेशी ऋण"
+    body = page(card(title, "28.09.2026", "IED.pdf")).encode(encoding)
+    rows, _ = run(Site({LISTING: body}, headers={"content-type": stated} if stated else None))
+    assert rows[0]["title"] == title
 
 
 def test_links_are_read_against_the_address_that_answered(run):

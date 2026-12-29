@@ -43,6 +43,7 @@ MAX_PAGES = 100
 _CARD_START = re.compile(r'(?=<div class="documentRecordTitle">)', re.IGNORECASE)
 _CARD_TITLE = re.compile(r'<div class="documentRecordTitle">(.*?)</div>', re.IGNORECASE | re.DOTALL)
 _CARD_DATE = re.compile(r'<div class="[^"]*\bdocDate\b[^"]*">\s*(\d{2})[./-](\d{2})[./-](\d{4})', re.IGNORECASE)
+_CHARSET = re.compile(r"charset=[\"']?([\w-]+)", re.I)
 _LINK = re.compile(r"<a\b[^>]*>", re.IGNORECASE)
 _HREF = re.compile(r'\bhref="([^"]+)"', re.IGNORECASE)
 _VIEW = re.compile(r'\bclass="[^"]*\bviewBtn\b', re.IGNORECASE)
@@ -159,7 +160,8 @@ class DocumentListingProbe:
                 response, body = get_capped_response(
                     self.session, page, timeout=60, max_bytes=self.max_bytes, refuse_challenges=True)
                 response.raise_for_status()
-                html = body.decode(response.encoding or "utf-8", errors="replace")
+                stated = _CHARSET.search(response.headers.get("Content-Type") or "")
+                html = body.decode(stated[1] if stated else "utf-8", errors="replace")
                 here = response.url or page  # after a redirect, links are read against the new address
                 listing = listing or here
                 found = documents(html, here)
