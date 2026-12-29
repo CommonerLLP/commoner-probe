@@ -53,6 +53,7 @@ from .records import (
     ManifestBillRecord,
     ManifestBudgetRecord,
     ManifestCagStateAccountRecord,
+    ManifestCensusHandbookRecord,
     ManifestCkanResourceRecord,
     ManifestCommitteeReportRecord,
     ManifestCourtRecord,
@@ -268,6 +269,12 @@ class Corpus:
         for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
             if d.get("kind") == "academic_job_posting":
                 yield ManifestAcademicJobRecord.from_dict(d)
+
+    def manifest_census_handbooks(self) -> Iterator[ManifestCensusHandbookRecord]:
+        """Stream the districts and books of the District Handbook Archive."""
+        for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
+            if d.get("kind") in ("census_handbook_district", "census_handbook_book"):
+                yield ManifestCensusHandbookRecord.from_dict(d)
 
     def manifest_govt_assurances(self) -> Iterator[ManifestGovtAssuranceRecord]:
         """Stream Government Assurance rows from manifest.jsonl, history included."""
@@ -563,6 +570,7 @@ class Corpus:
         "manifest_academic_jobs": "manifest_academic_jobs",
         "manifest_floor_debates": "manifest_floor_debates",
         "manifest_govt_assurances": "manifest_govt_assurance",
+        "manifest_census_handbooks": "manifest_census_handbook",
         "manifest_bills": "manifest_bills",
         "manifest_indiacode": "manifest_indiacode",
         "manifest_attendance": "manifest_attendance",

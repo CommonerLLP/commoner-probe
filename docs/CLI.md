@@ -951,6 +951,29 @@ Run the command again to record what changed. A changed assurance gets a new row
 so the last row for a key is the current one and the earlier rows are its history.
 The command exits 1 when a session or a file did not arrive.
 
+### `commoner-probe district-handbooks` — which census handbooks survive
+
+```bash
+commoner-probe district-handbooks --out data/handbooks --years 2011 --district Ahmadabad --compare-orgi
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output corpus directory |
+| `--years` | 1951 to 2011 | Comma-separated census years |
+| `--state` / `--district` | all | One name, as that census spelled it |
+| `--max-books` | no limit | Stop after N books |
+| `--compare-orgi` | off | Look for each district in the Census office's catalogue |
+| `--dry-run` | off | Print the records without writing anything |
+| `--sleep` | `1.0` | Seconds between requests |
+
+It lists the Development Data Lab's District Handbook Archive and downloads no PDF.
+Ask the Lab before you download the books in bulk. Each census is checked against the
+archive's own totals, and every run looks for one book that the archive holds.
+
+One district can have several books, and one book can cover several districts. Count
+districts by `district_id` and files by `file_id`.
+
 ### `commoner-probe indiacode` — state Acts, amendments, rules, notifications
 
 ```bash

@@ -831,6 +831,43 @@ class ManifestGovtAssuranceRecord:
 
 
 @dataclass
+class ManifestCensusHandbookRecord:
+    """A district or a book of the District Handbook Archive.
+
+    ``kind`` is 'census_handbook_district' or 'census_handbook_book'. The fields after
+    ``checked_at`` belong to one of the two, and are None on the other.
+    """
+
+    key: str
+    kind: str
+    record_type: str
+    source: str
+    source_url: str
+    census_year: int
+    state: str
+    district_id: str
+    district: str
+    checked_at: str
+    note: str | None = None
+    enumerated: bool | None = None
+    coverage: str | None = None
+    file_ids: list | None = None
+    missing: list | None = None
+    orgi_studies: list | None = None
+    file_id: str | None = None
+    label: str | None = None
+    cover_name: str | None = None
+    also_covers: list | None = None
+    url: str | None = None
+    expected_bytes: int | None = None
+    expected_sha256: str | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ManifestCensusHandbookRecord":
+        return _from_dict(cls, d)
+
+
+@dataclass
 class ManifestBillRecord:
     """One sansad.in bill record (kind='bill_record', api_rs/legislation/getBills)."""
 
@@ -1689,6 +1726,7 @@ __all__ = [
     "ManifestMynetaRecord",
     "ManifestPrsMpTrackRecord",
     "ManifestDspaceRestRecord",
+    "ManifestCensusHandbookRecord",
     "ManifestGovtAssuranceRecord",
     "ManifestLegacyDspaceRecord",
     "ManifestKohaItemRecord",

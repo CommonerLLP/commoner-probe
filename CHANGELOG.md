@@ -26,7 +26,7 @@ keys, so remove the old ones.
 **India Code moved to a new site and gave every document a new handle.** Use a new
 `--out` for `indiacode`. `act_id` and `actid` still join a record to an old one.
 
-This release is a MINOR. It adds three commands, functions, options, manifest fields
+This release is a MINOR. It adds four commands, functions, options, manifest fields
 and an `error` status for three commands.
 Nothing is renamed or removed.
 
@@ -39,6 +39,8 @@ Nothing is renamed or removed.
   never reads as an empty report.
 - **`assurances`.** Records the promises that ministers made in both houses, with
   their status. A later run adds a row only when an assurance changed.
+- **`district-handbooks`.** Lists the District Census Handbooks of 1951 to 2011 in the
+  Development Data Lab's archive, and what is missing. It downloads no PDF.
 - **`debates --house rs --official`.** Reads the Rajya Sabha's official debates from
   1952, in every version that the site holds.
 - **`MPRoster.rs_term_years` and `rs_sitting_members`.** Each Rajya Sabha term with

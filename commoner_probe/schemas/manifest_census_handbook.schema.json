@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CommonerLLP/commoner-probe/schemas/v1/manifest_census_handbook.json",
+  "title": "manifest.jsonl — District Handbook Archive",
+  "description": "A district of one census, or one book that covers it, as the Development Data Lab lists them. Catalogue facts only: no PDF was read.",
+  "type": "object",
+  "required": [
+    "key",
+    "kind",
+    "record_type",
+    "source",
+    "source_url",
+    "census_year",
+    "state",
+    "district_id",
+    "district",
+    "checked_at",
+    "note"
+  ],
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^HANDBOOK_(DISTRICT|BOOK)\\|"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "census_handbook_district",
+        "census_handbook_book"
+      ]
+    },
+    "record_type": {
+      "type": "string",
+      "enum": [
+        "census_handbook_district",
+        "census_handbook_book"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "format": "uri"
+    },
+    "source_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "census_year": {
+      "type": "integer"
+    },
+    "state": {
+      "type": "string",
+      "description": "As that census named it."
+    },
+    "district_id": {
+      "type": "string"
+    },
+    "district": {
+      "type": "string",
+      "description": "As that census spelled it."
+    },
+    "checked_at": {
+      "type": "string"
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enumerated": {
+      "type": "boolean"
+    },
+    "coverage": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "complete",
+        "partial",
+        "none",
+        null
+      ],
+      "description": "null when the census never reached the district, for example Karaikal in 1951. See note."
+    },
+    "file_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "What the archive says it lacks, and how it knows."
+    },
+    "orgi_studies": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "idno",
+          "title"
+        ]
+      },
+      "description": "Studies in the Census office's catalogue with the same census, district name and state. null: not compared. An empty list: compared, and none found."
+    },
+    "file_id": {
+      "type": "string",
+      "description": "One file can cover several districts, so it can be on several rows."
+    },
+    "label": {
+      "type": "string"
+    },
+    "cover_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "also_covers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "expected_bytes": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "expected_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "From the file's address. Nobody has downloaded the file to check it."
+    }
+  },
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "census_handbook_district"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "enumerated",
+      "coverage",
+      "file_ids",
+      "missing",
+      "orgi_studies"
+    ]
+  },
+  "else": {
+    "required": [
+      "file_id",
+      "label",
+      "cover_name",
+      "also_covers",
+      "url",
+      "expected_bytes",
+      "expected_sha256"
+    ]
+  }
+}

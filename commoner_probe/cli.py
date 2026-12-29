@@ -28,6 +28,7 @@ from .csr.dpe import SEARCHES, DpeCsrProbe
 from .csr.mca import McaCsrProbe
 from .datamart_file_api import fetch_file as datamart_fetch_file
 from .datamart_file_api import list_path as datamart_list_path
+from .district_handbooks import DistrictHandbooksProbe, IncompleteCatalogue
 from .dmft.mines import MinesDmftProbe
 from .drupal_publication_index import PRS_CRAWL_DELAY_SEC, PrsProbe
 from .dspace import DEFAULT_HANDLE_PREFIX, LegacyDSpaceProbe
@@ -36,6 +37,7 @@ from .evidence import build_dmft_evidence_bundle
 from .example_topics import list_example_topics, load_example_topic_text
 from .extract_debates import extract_debates
 from .http_client import ChallengeDetected, make_session
+from .invariants import ControlFailed
 from .koha import KohaProbe
 from .ministry_pdf_index import (
     MINISTRY_DDG_PORTALS,
@@ -1602,6 +1604,21 @@ def assurances_cmd(args: argparse.Namespace) -> None:
         raise SystemExit(f"{failed_files} assurances have a file that did not arrive. Run the command again")
 
 
+def district_handbooks_cmd(args: argparse.Namespace) -> None:
+    from .nada import NadaApiError
+
+    probe = DistrictHandbooksProbe(Path(args.out), sleep=args.sleep)
+    try:
+        for record in probe.probe(
+            years=[int(y) for y in _split_csv(args.years) or []] or None, state=args.state,
+            district=args.district, max_books=args.max_books, compare_orgi=args.compare_orgi,
+            dry_run=args.dry_run,
+        ):
+            print(json.dumps(record, ensure_ascii=False), flush=True)
+    except (ValueError, LookupError, IncompleteCatalogue, ControlFailed, NadaApiError) as exc:
+        raise SystemExit(f"district-handbooks: {exc}") from exc
+
+
 def academic_jobs_cmd(args: argparse.Namespace) -> None:
     out = Path(args.out)
     probe = AcademicJobsProbe(
@@ -3159,6 +3176,22 @@ def build_parser() -> argparse.ArgumentParser:
     assurances.add_argument("--dry-run", action="store_true", help="Print the records without writing anything")
     assurances.add_argument("--sleep", type=float, default=0.5, help="Seconds between requests")
     assurances.set_defaults(func=assurances_cmd)
+
+    handbooks = sub.add_parser(
+        "district-handbooks",
+        help="List the District Census Handbooks of 1951 to 2011, and what is missing. No PDFs.",
+        epilog="example: district-handbooks --out data/handbooks --years 2011 --district Ahmadabad --compare-orgi",
+    )
+    handbooks.add_argument("--out", required=True, help="Output corpus directory")
+    handbooks.add_argument("--years", help="Comma-separated census years. Default: 1951 to 2011")
+    handbooks.add_argument("--state", help="State, as that census named it")
+    handbooks.add_argument("--district", help="District, as that census spelled it")
+    handbooks.add_argument("--max-books", type=int, help="Stop after N books")
+    handbooks.add_argument("--compare-orgi", action="store_true",
+                           help="Also look for each district in the Census office's catalogue (one search each)")
+    handbooks.add_argument("--dry-run", action="store_true", help="Print the records without writing anything")
+    handbooks.add_argument("--sleep", type=float, default=1.0, help="Seconds between requests")
+    handbooks.set_defaults(func=district_handbooks_cmd)
 
     academic_jobs = sub.add_parser(
         "academic-jobs",
