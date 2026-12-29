@@ -32,6 +32,8 @@ from .http_client import get_capped, is_saved_web_page, make_session, refuse_web
 from .wayback_recover import verify_pdf
 
 PAGE_SIZE = 100
+#: Files asked for with each item. A longer list takes more requests.
+FILES_PAGE = 100
 # A page of 100 items with their files took 51 seconds on one install.
 LIST_TIMEOUT = 180
 
@@ -50,8 +52,10 @@ def files(item: dict[str, Any], bundle: str = "ORIGINAL") -> list[dict[str, Any]
     """The files of an item that :meth:`DSpaceRest.search` returned with files.
 
     Raises ``KeyError`` for an item listed without them, because "not asked for"
-    is not "has none".
+    is not "has none". Raises ``IncompleteListing`` when the server counted more
+    files than the item holds here.
     """
+    groups = _whole(item["_embedded"]["bundles"], "bundles")
     return [
         {
             "uuid": stream["uuid"],
@@ -60,10 +64,18 @@ def files(item: dict[str, Any], bundle: str = "ORIGINAL") -> list[dict[str, Any]
             "md5": (stream.get("checkSum") or {}).get("value"),
             "url": stream["_links"]["content"]["href"],
         }
-        for group in item["_embedded"]["bundles"]["_embedded"]["bundles"]
+        for group in groups
         if group["name"] == bundle
-        for stream in group["_embedded"]["bitstreams"]["_embedded"]["bitstreams"]
+        for stream in _whole(group["_embedded"]["bitstreams"], "bitstreams")
     ]
+
+
+def _whole(listing: dict[str, Any], name: str) -> list[dict[str, Any]]:
+    found = listing["_embedded"][name]
+    counted = (listing.get("page") or {}).get("totalElements", len(found))
+    if len(found) < counted:
+        raise IncompleteListing(f"the server counted {counted} {name} and listed {len(found)}")
+    return found
 
 
 class DSpaceRest:
@@ -89,11 +101,30 @@ class DSpaceRest:
 
     def _page(self, number: int, size: int, with_files: bool, query: dict[str, Any]) -> tuple[int, list[dict]]:
         if with_files:
-            query = {**query, "embed": "bundles/bitstreams"}
+            query = {**query, "embed": "bundles/bitstreams", "embed.size": f"bundles/bitstreams={FILES_PAGE}"}
         found = self.get("/discover/search/objects", dsoType="ITEM", size=size, page=number,
                          sort="dc.date.accessioned,ASC", **query)["_embedded"]["searchResult"]
         items = [o["_embedded"]["indexableObject"] for o in found["_embedded"]["objects"]]
+        if with_files:
+            for item in items:
+                self._add_missing_files(item)
         return found["page"]["totalElements"], items
+
+    def _add_missing_files(self, item: dict[str, Any]) -> None:
+        """Read the rest of a file list that is longer than one page."""
+        for group in item["_embedded"]["bundles"]["_embedded"]["bundles"]:
+            listing = group["_embedded"]["bitstreams"]
+            streams = listing["_embedded"]["bitstreams"]
+            if len(streams) >= (listing.get("page") or {}).get("totalElements", 0):
+                continue
+            whole: dict[str, dict[str, Any]] = {}
+            number, pages = 0, 1
+            while number < pages:
+                more = self.get(f"/core/bundles/{group['uuid']}/bitstreams", page=number, size=FILES_PAGE)
+                whole.update({s["uuid"]: s for s in more["_embedded"]["bitstreams"]})
+                pages = more["page"]["totalPages"]
+                number += 1
+            listing["_embedded"]["bitstreams"] = list(whole.values())
 
     def count(self, query: str = "", *, scope: str | None = None) -> int:
         """How many items match."""

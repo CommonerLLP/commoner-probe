@@ -19,8 +19,14 @@ code="$work/code"
 status="$work/status"
 
 git clone -q --depth 1 --branch "${CODE_BRANCH:-master}" "$remote" "$code"
-if git ls-remote --exit-code --heads "$remote" source-status >/dev/null; then
+found=0
+git ls-remote --exit-code --heads "$remote" source-status >/dev/null || found=$?
+if [ "$found" -eq 0 ]; then
   git clone -q --depth 1 --branch source-status "$remote" "$status"
+elif [ "$found" -ne 2 ]; then
+  # Only 2 means that there is no such branch. An empty start would erase the history.
+  echo "could not ask for the source-status branch (git exit code $found)" >&2
+  exit 1
 else
   git init -q -b source-status "$status"
   git -C "$status" remote add origin "$remote"

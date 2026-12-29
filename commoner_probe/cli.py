@@ -1561,6 +1561,8 @@ def _add_indiacode_crawl_args(parser: argparse.ArgumentParser) -> None:
 
 
 def debates_cmd(args: argparse.Namespace) -> None:
+    if args.official and args.house != "rs":
+        raise SystemExit("debates: --official is for the Rajya Sabha. Add --house rs")
     out = Path(args.out)
     loksabhas = [int(x) for x in (_split_csv(args.loksabhas) or ["18"])]
     sessions = [int(x) for x in (_split_csv(args.sessions) or [])] or None

@@ -334,10 +334,16 @@ def refuse_challenge(resp: Any, url: str, *, expect_body: bool = False) -> None:
 _BOT_FILTER_PAGE = re.compile(rb"/TSPD/|/cdn-cgi/challenge-platform/")
 
 
+_PAGE_START = 4096
+
+
 def is_web_page(body: bytes) -> bool:
     """True when *body* starts as an HTML document."""
-    start = body[:512].removeprefix(b"\xef\xbb\xbf").lstrip().lower()
-    return start.startswith((b"<!doctype html", b"<html"))
+    start = body[:_PAGE_START].removeprefix(b"\xef\xbb\xbf").lstrip().lower()
+    # An XHTML page starts with an XML declaration, and some pages start with a comment.
+    while start.startswith((b"<?xml", b"<!--")):
+        start = start.partition(b"?>" if start.startswith(b"<?") else b"-->")[2].lstrip()
+    return bool(re.match(rb"<!doctype\s+html|<html", start))
 
 
 def is_saved_web_page(path: Path) -> bool:
@@ -348,7 +354,7 @@ def is_saved_web_page(path: Path) -> bool:
     if not path.is_file():
         return False
     with path.open("rb") as f:
-        return is_web_page(f.read(512))
+        return is_web_page(f.read(_PAGE_START))
 
 
 def refuse_web_page(body: bytes, url: str) -> None:

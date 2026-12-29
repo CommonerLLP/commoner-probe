@@ -65,6 +65,41 @@ def _digest(record: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(kept, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def _name_twins(records: list[dict[str, Any]], seen: dict[str, dict[str, Any]]) -> None:
+    """Give rows that share a key ``-2``, ``-3`` and so on, whatever their order today.
+
+    A row takes the key of the earlier row with the same content. A changed row takes
+    the free key whose earlier row shares the most fields with it.
+    """
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        groups.setdefault(record["key"], []).append(record)
+    for base, rows in groups.items():
+        earlier = {}
+        number = 1
+        while (key := base if number == 1 else f"{base}-{number}") in seen:
+            earlier[key] = seen[key]
+            number += 1
+        if len(rows) == 1 and len(earlier) < 2:
+            continue
+        waiting = []
+        for row in rows:
+            key = next((k for k, old in earlier.items() if old.get("digest") == row["digest"]), None)
+            if key:
+                row["key"] = key
+                del earlier[key]
+            else:
+                waiting.append(row)
+        for row in waiting:
+            if earlier:
+                key = max(earlier, key=lambda k: sum(earlier[k].get(f) == v for f, v in row.items()))
+                del earlier[key]
+            else:
+                key = base if number == 1 else f"{base}-{number}"
+                number += 1
+            row["key"] = key
+
+
 class AssuranceProbe:
     """Record every assurance of the chosen sessions, and changes on later runs."""
 
@@ -181,15 +216,21 @@ class AssuranceProbe:
         record["digest"] = _digest(record)
         return record
 
-    def _download(self, record: dict[str, Any], prior: dict[str, Any] | None) -> None:
+    def _keep_saved(self, record: dict[str, Any], prior: dict[str, Any] | None) -> None:
+        """A new row still names the files that an earlier run saved from the same URLs."""
         saved = {d["url"]: d for d in (prior or {}).get("documents", []) if self._is_saved(d)}
+        for document in record["documents"]:
+            document.update({k: saved[document["url"]][k] for k in ("path", "sha256")}
+                            if document["url"] in saved else {})
+
+    def _download(self, record: dict[str, Any]) -> None:
         errors = []
         for document in record["documents"]:
-            if document["url"] in saved:
-                document.update(saved[document["url"]])
+            if self._is_saved(document):
                 continue
             name = (f"{record['house'][0].lower()}s_{record['loksabha'] or 'rs'}_{record['session']}_"
-                    f"{safe_filename_segment(record['assurance_no'])}_{record['key'][-8:]}_{document['role']}.pdf")
+                    f"{safe_filename_segment(record['assurance_no'])}_{document['role']}_"
+                    f"{hashlib.sha256(document['url'].encode()).hexdigest()[:10]}.pdf")
             try:
                 body = get_capped(self.session, document["url"], headers=PDF_HEADERS, timeout=120)
                 refuse_web_page(body, document["url"])
@@ -235,18 +276,16 @@ class AssuranceProbe:
                 except Exception as exc:  # noqa: BLE001 - one session must not stop the run
                     self.runlog.record_bucket(**bucket, error=f"{type(exc).__name__}: {exc}")
                     continue
-                used: dict[str, int] = {}
+                _name_twins(records, seen)
                 kept = 0
                 for record in records:
-                    used[record["key"]] = used.get(record["key"], 0) + 1
-                    if used[record["key"]] > 1:  # two rows alike in every field that names one
-                        record["key"] += f"-{used[record['key']]}"
                     prior = seen.get(record["key"])
                     if prior and prior.get("digest") == record["digest"] and not (
                             download and any(not self._is_saved(d) for d in prior["documents"])):
                         continue
+                    self._keep_saved(record, prior)
                     if download and not dry_run:
-                        self._download(record, prior)
+                        self._download(record)
                     if not dry_run:
                         self.out_dir.mkdir(parents=True, exist_ok=True)
                         with self.manifest.open("a", encoding="utf-8") as handle:

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .checkpoint import checkpointed_run, load_checkpoint
-from .http_client import make_session
+from .http_client import _uncached, make_session
 
 _PORTAL_RE = re.compile(r"^[a-z0-9-]+$")
 
@@ -130,11 +130,12 @@ class KohaProbe:
 
     def _fetch_page(self, page: int) -> tuple[list[dict[str, Any]], int, str]:
         url = self._page_url(page)
-        response = self.session.get(
-            url,
-            timeout=120,
-            headers={"x-koha-embed": ",".join(self.embeds)},
-        )
+        with _uncached(self.session):  # the total must be the one that the source states now
+            response = self.session.get(
+                url,
+                timeout=120,
+                headers={"x-koha-embed": ",".join(self.embeds)},
+            )
         response.raise_for_status()
         rows = _response_json(response)
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
@@ -523,8 +524,8 @@ class KohaProbe:
         live_total: int | None = None
         if marc and self._enumeration_is_complete():
             live_total = self._source_total(result)
-        if live_total is not None and live_total == self._held_item_count():
-            self._log("MARC-only upgrade. The held items on disk match the source total.")
+        if live_total is not None and live_total <= self._held_item_count():
+            self._log("MARC-only upgrade. The disk holds every item that the source counts.")
         else:
             live_total = self._enumerate_items(
                 result,

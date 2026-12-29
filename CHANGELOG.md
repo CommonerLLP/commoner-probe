@@ -20,7 +20,8 @@ too low.** Harvest it again into a new `--out` before you quote those counts.
 **`academic-jobs` published wrong posts for two institutes. Run both again.** IIT
 Gandhinagar's 18 faculty disciplines were recorded as Professor of Practice. About
 ten of IIT Kanpur's 31 rows were page text such as "Job Description", and
-Mathematics was missing. Its page has 24 departments. Gandhinagar's records have new
+Mathematics was missing. Its page has 24 departments. One department's "rolling"
+deadline was also given to all the others. Gandhinagar's records have new
 keys, so remove the old ones.
 
 **India Code moved to a new site and gave every document a new handle.** Use a new

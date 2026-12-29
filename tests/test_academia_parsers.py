@@ -709,3 +709,26 @@ def test_a_private_university_link_is_not_a_page_that_was_read():
     assert pu._make_ad("Faculty", "https://x.example", FETCHED, "text")["closing_date_status"] == "not_found"
     assert pu._make_ad("Faculty", "https://x.example", FETCHED, "text", read=False)[
         "closing_date_status"] == "not_examined"
+
+
+def test_iit_gandhinagar_takes_links_and_dates_from_the_faculty_block_only():
+    pytest.importorskip("bs4")
+    from commoner_probe.academia.parsers import iit_gandhinagar
+
+    staff = ('<div><h3>Staff</h3><p>Last date: 15 January 2027</p><a href="/staff">Find out more</a>'
+             '<a href="/staffapply">Apply now</a></div>')
+    for page in (staff + f"<div>{GANDHINAGAR}</div>", f"<div>{GANDHINAGAR}</div>" + staff):
+        ads = [a for a in iit_gandhinagar.parse(page, "https://iitgn.ac.in/careers", FETCHED) if a["department"]]
+        assert {(a["apply_url"], a["info_url"], a["closing_date"]) for a in ads} == {
+            ("https://iitgn.ac.in/careers/apply", "https://iitgn.ac.in/careers/faculty", None)}
+
+
+def test_iit_kanpur_gives_a_unit_its_own_closing_date():
+    pytest.importorskip("bs4")
+    from commoner_probe.academia.parsers import iit_kanpur
+
+    html = "".join(f'<div><button class="accordeon">{name}</button><div class="acc_panel">{body}</div></div>'
+                   for name, body in (("Chemistry", "Last date: 15 January 2027"), ("Physics", "Optics")))
+    dates = lambda page: [a["closing_date"] for a in iit_kanpur.parse(page, "https://iitk.ac.in/dofa", FETCHED)]  # noqa: E731
+    assert dates(html) == ["2027-01-15", None]
+    assert dates(html + "<p>Last date: 20 February 2027</p>") == ["2027-01-15", "2027-02-20"]

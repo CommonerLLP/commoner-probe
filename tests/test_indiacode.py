@@ -279,6 +279,9 @@ class TestStateHandles:
     (["18of2022hindi.pdf", "x.pdf"], ["hi", "en"]),
     (["act_1960.pdf", "\u0905\u0927\u093f\u0928\u093f\u092f\u092e.pdf"], ["en", "hi"]),
     (["a.pdf", "b.pdf", "c.pdf"], [None, None, None]),
+    (["act_bengali.pdf", "act_english.pdf"], [None, "en"]),
+    (["wb_bengali.pdf", "x.pdf"], [None, None]),
+    (["ActEng.pdf", "ActBeng.pdf", "engineering.pdf"], ["en", None, None]),
 ])
 def test_file_languages(names, languages):
     assert file_languages(names) == languages

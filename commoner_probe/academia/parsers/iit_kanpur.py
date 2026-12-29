@@ -66,7 +66,7 @@ def _accordion_blocks(soup: Any) -> list[tuple[str, str]]:
         name = _text(button).rstrip(": ")
         panel = button.find_next_sibling(class_="acc_panel")
         if name:
-            blocks.append((name, _excerpt(_text(panel)) if panel else ""))
+            blocks.append((name, _text(panel) if panel else ""))
     return blocks
 
 
@@ -75,7 +75,7 @@ def _extract_dept_blocks(plain: str) -> list[tuple[str, str]]:
              if (m := pat.search(plain))]
     found.sort()
     ends = [start for start, _, _ in found[1:]] + [len(plain)]
-    return [(dept, _excerpt(plain[body:end].strip()))
+    return [(dept, plain[body:end].strip())
             for (_, body, dept), end in zip(found, ends)]
 
 
@@ -89,9 +89,15 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> 
     soup = BeautifulSoup(html, "html.parser")
     plain = _text(soup)
     blocks = _accordion_blocks(soup) or _extract_dept_blocks(plain)
-    closing, closing_status = read_closing_date(plain)  # one call for every unit
+    # A date in one unit's own text is for that unit. A date outside them is for all.
+    shared = plain
+    for _, body in blocks:
+        shared = shared.replace(body, " ", 1) if body else shared
+    shared_date = read_closing_date(shared)
     out: list[dict] = []
     for dept, body in blocks:
+        own_date = read_closing_date(body)
+        closing, closing_status = own_date if own_date[0] or own_date[1] == "rolling" else shared_date
         out.append({
             "id": stable_id("iit-kanpur", dept),
             "institution_id": PLACEHOLDER_INSTITUTION_ID,
@@ -110,7 +116,7 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> 
             "original_url": url,
             "snapshot_fetched_at": iso(fetched_at),
             "parse_confidence": 0.7,
-            "raw_text_excerpt": body or None,
+            "raw_text_excerpt": _excerpt(body) or None,
             "apply_url": "https://iitk.ac.in/dofa/online-application-form",
             "info_url": url,
             "publications_required": None,

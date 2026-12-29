@@ -221,3 +221,8 @@ def test_two_documents_with_one_name_keep_their_own_hash(run):
     records, _ = run("--download", site=site)
     pair = [r for r in records if r["url"].endswith("/uploaded/e.pdf")]
     assert len({r["path"] for r in pair}) == len({r["sha256"] for r in pair}) == 2
+
+
+def test_a_table_in_the_page_header_hides_nothing():
+    page = "<header><table><tr><td>Menu</td></tr></table></header>" + HOMES
+    assert read_dashboard(page) == read_dashboard(HOMES)

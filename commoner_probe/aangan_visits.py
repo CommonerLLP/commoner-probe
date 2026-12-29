@@ -26,6 +26,7 @@ import re
 import time
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,8 @@ FORM = "ctl00$MainContent$"
 # One project-year took 178 seconds and 45 MB.
 REPORT_TIMEOUT = 300
 ATTEMPTS = 2
+REFRESH_DAYS = 7  # how long a file of the current financial year stays good
+_IST = timezone(timedelta(hours=5, minutes=30))
 
 # (field, header text), in the order of the page. None marks a column that is
 # checked but not kept.
@@ -171,7 +174,13 @@ def fetch_report(session: Any, fy: str, district_code: str, project_code: str) -
 def _rows(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:  # a blank line, or one that a stopped run cut short
+            continue
+    return rows
 
 
 def _append(path: Path, row: dict[str, Any]) -> None:
@@ -188,12 +197,29 @@ def _write_visits(dest: Path, visits: Iterable[dict[str, Any]]) -> None:
     os.replace(part, dest)
 
 
+def _is_out_of_date(dest: Path, fy: str, fetched_at: str | None, now: datetime) -> bool:
+    """True when the file was saved before its year ended, and the year has moved on.
+
+    A run over the whole state takes days, so a file of the current year stays good
+    for a week. After the year ends, any file saved before then is fetched again.
+    """
+    # A copied file can lose its date, so the manifest's own date comes first.
+    saved = (datetime.fromisoformat(fetched_at.replace("Z", "+00:00")) if fetched_at
+             else datetime.fromtimestamp(dest.stat().st_mtime, _IST))
+    year_end = datetime(2000 + int(fy[2:]), 4, 1, tzinfo=_IST)
+    return saved < year_end and (now >= year_end or now - saved > timedelta(days=REFRESH_DAYS))
+
+
 def _is_done(dest: Path, stated: bool) -> bool:
     """A file with visits is done. An empty file is done only if the portal said so."""
     if not dest.is_file():
         return False
     if stated:
         return True
+    return _holds_visits(dest)
+
+
+def _holds_visits(dest: Path) -> bool:
     try:
         with gzip.open(dest, "rt", encoding="utf-8") as handle:
             return bool(handle.readline())
@@ -221,6 +247,7 @@ def harvest_visits(
     rate_limit_sec: float = 1.0,
     verify_tls: bool = True,
     sleep_fn: Callable[[float], None] = time.sleep,
+    now_fn: Callable[[], datetime] = lambda: datetime.now(_IST),
     log: Callable[[str], None] | None = None,
 ) -> dict[str, int]:
     """Save one file for each project and year, one request at a time.
@@ -228,7 +255,7 @@ def harvest_visits(
     Files go to ``slices/<fy>/<district>_<project>.jsonl.gz``. The portal's own
     blanks are listed in ``confirmed_blank.jsonl`` and failures in ``errors.jsonl``.
     A second run fetches what failed, and any empty file that the portal did not
-    call blank.
+    call blank. It also fetches a year again that was not over when it was saved.
     """
     for fy in fys:
         fy_dates(fy)
@@ -241,13 +268,16 @@ def harvest_visits(
     session = session or make_session(rate_limit_sec=rate_limit_sec, verify=verify_tls)
     blanks_path = out_dir / "confirmed_blank.jsonl"
     blanks = {(b["fy"], b["project_code"]) for b in _rows(blanks_path)}
+    fetched = {row["file"]: row["fetched_at"] for row in _rows(out_dir / "manifest.jsonl")}
     counts = {"saved": 0, "blank": 0, "skipped": 0, "errors": 0, "visits": 0}
 
     for district_code, project_code in projects:
         for fy in fys:
             unit = {"fy": fy, "district_code": district_code, "project_code": project_code}
             dest = out_dir / "slices" / fy / f"{district_code}_{project_code}.jsonl.gz"
-            if _is_done(dest, (fy, project_code) in blanks):
+            done = _is_done(dest, (fy, project_code) in blanks)
+            if done and not _is_out_of_date(
+                    dest, fy, fetched.get(dest.relative_to(out_dir).as_posix()), now_fn()):
                 counts["skipped"] += 1
                 continue
             for attempt in range(1, ATTEMPTS + 1):
@@ -255,6 +285,9 @@ def harvest_visits(
                     visits = parse_report(
                         fetch_report(session, fy, district_code, project_code),
                         fy, district_code, project_code)
+                    if not visits and dest.is_file() and _holds_visits(dest):
+                        raise ValueError("the portal now says blank, and the saved file holds visits. "
+                                         "The file is unchanged")
                     break
                 except Exception as exc:  # noqa: BLE001 - one unit must not stop the run
                     error = f"{type(exc).__name__}: {exc}"
@@ -267,9 +300,15 @@ def harvest_visits(
                     log(f"FAILED {fy} {district_code}_{project_code}: {error}")
                 continue
             _write_visits(dest, visits)
-            if not visits:
+            if not visits and (fy, project_code) not in blanks:
                 _append(blanks_path, unit)
                 blanks.add((fy, project_code))
+            elif visits and (fy, project_code) in blanks:
+                blanks.remove((fy, project_code))
+                kept = [b for b in _rows(blanks_path) if (b["fy"], b["project_code"]) != (fy, project_code)]
+                part = blanks_path.with_name(blanks_path.name + ".part")
+                part.write_text("".join(json.dumps(b, ensure_ascii=False) + "\n" for b in kept), encoding="utf-8")
+                os.replace(part, blanks_path)
             counts["saved" if visits else "blank"] += 1
             counts["visits"] += len(visits)
             _append(out_dir / "manifest.jsonl", {

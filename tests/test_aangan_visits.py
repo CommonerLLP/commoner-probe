@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from datetime import datetime
 
 import pytest
 
@@ -203,3 +204,36 @@ def test_a_silent_report_is_asked_for_twice_and_no_more(tmp_path, monkeypatch):
     monkeypatch.setattr("commoner_probe.http_client.time.sleep", lambda s: None)
     assert harvest(tmp_path, session)["errors"] == 1
     assert len(reports) == av.ATTEMPTS == 2
+
+
+def test_a_year_that_was_not_over_is_fetched_again(tmp_path):
+    def at(day, *reports):
+        portal = _Portal(*reports)
+        now = datetime.fromisoformat(day + "T12:00:00+05:30")
+        return av.harvest_visits(tmp_path, [("209", "1020902")], ["2526"], session=portal,
+                                 sleep_fn=lambda s: None, now_fn=lambda: now)
+
+    def saved_on(day):
+        rows = [json.loads(x) for x in (tmp_path / "manifest.jsonl").read_text().splitlines()]
+        rows[-1]["fetched_at"] = day + "T06:30:00Z"
+        (tmp_path / "manifest.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    at("2025-12-01", page(BLANK))
+    saved_on("2025-12-01")
+    assert at("2025-12-05")["skipped"] == 1  # a run over the state can take days
+    assert at("2026-02-01", page(VISIT))["saved"] == 1
+    assert (tmp_path / "confirmed_blank.jsonl").read_text() == ""
+    saved_on("2026-03-30")
+    # The year ended. A blank now cannot replace visits that are on disk.
+    refused = at("2026-04-02", *[page(BLANK)] * av.ATTEMPTS)
+    assert refused["errors"] == 1 and av._holds_visits(tmp_path / "slices/2526/209_1020902.jsonl.gz")
+    assert at("2026-04-02", page(VISIT * 2))["visits"] == 2
+    saved_on("2026-04-02")
+    assert at("2027-01-01")["skipped"] == 1
+
+
+def test_a_manifest_line_cut_short_does_not_stop_the_next_run(tmp_path):
+    harvest(tmp_path, _Portal(page()))
+    with (tmp_path / "manifest.jsonl").open("a") as handle:
+        handle.write('{"kind": "bihar')
+    assert harvest(tmp_path, _Portal())["skipped"] == 1

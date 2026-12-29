@@ -1209,6 +1209,9 @@ run lists those in `confirmed_blank.jsonl`. Any other page without visits goes t
 `errors.jsonl`, no file is written, and the command exits 1. Run it again to
 fetch what failed. A large report can take 3 minutes.
 
+The current financial year is still growing. A later run fetches its files again
+once they are a week old, and once more after the year ends.
+
 The rows hold inspectors' login names and free-text remarks, as the portal prints
 them. Check them before you publish.
 

@@ -105,6 +105,11 @@ def test_an_issue_closes_when_its_source_leaves_the_registry():
     assert st.sync_issues({"a": entry("fresh")}, {}, gh) == ["closed gone"]
 
 
+@pytest.mark.parametrize("status", ["down", "unreachable", "blocked", "geo_fenced"])
+def test_an_issue_stays_open_while_its_source_cannot_be_read(status):
+    assert st.sync_issues({"a": entry(status)}, {}, GitHub("Source broken: a")) == []
+
+
 def test_many_new_failures_at_once_open_nothing():
     gh = GitHub()
     with pytest.raises(SystemExit, match="points to the checker"):
@@ -182,3 +187,16 @@ def test_an_untrusted_run_publishes_nothing(publish):
 
 def test_a_place_must_be_named(publish):
     assert publish("mars", "fresh").returncode == 1
+
+
+def test_a_failed_question_about_the_branch_publishes_nothing(publish, tmp_path):
+    publish("us", "stale")
+    before = publish.show("rev-parse", "source-status")
+    real = subprocess.run(["which", "git"], capture_output=True, text=True, check=True).stdout.strip()
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin" / "git"
+    fake.write_text(f'#!/bin/sh\n[ "$1" = ls-remote ] && exit 128\nexec {real} "$@"\n')
+    fake.chmod(0o755)
+    done = publish("us", "fresh", PATH=f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    assert done.returncode == 1 and "exit code 128" in done.stderr
+    assert publish.show("rev-parse", "source-status") == before

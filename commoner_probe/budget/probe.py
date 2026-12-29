@@ -417,7 +417,10 @@ class BudgetProbe:
         if not self.manifest.exists():
             return {}
         for line in reversed(self.manifest.read_text(encoding="utf-8").splitlines()):
-            row = json.loads(line) if line.strip() else {}
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:  # a blank line, or one that a stopped run cut short
+                continue
             if row.get("key") == key and row.get("sha256") == sha256:
                 return {k: row[k] for k in ("wayback_url", "wayback_timestamp") if k in row}
         return {}

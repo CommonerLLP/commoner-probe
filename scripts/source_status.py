@@ -143,9 +143,10 @@ def sync_issues(combined: Mapping[str, dict], labels: Mapping[str, str],
            "The weekly check closes this issue when the source recovers.")
         done.append(f"opened {sid}")
     for sid, number in open_issues.items():
-        if sid in broken:
-            continue
         entry = combined.get(sid)
+        # A source that stopped answering has not recovered. Only a check that reads it can say so.
+        if entry and entry["status"] not in (cs.FRESH, cs.STALE):
+            continue
         now = f"The weekly check now reads this source as `{entry['status']}`." if entry else \
             "This source is no longer in the registry."
         gh("issue", "close", number, "--comment", now)

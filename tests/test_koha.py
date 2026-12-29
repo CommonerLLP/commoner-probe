@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -603,3 +604,30 @@ def test_live_niti_dry_run_contract(tmp_path):
     assert result.records
     assert result.records[0]["biblio"]["title"]
     assert not (tmp_path / "must-not-be-created").exists()
+
+
+def test_a_weeded_item_does_not_walk_the_catalogue_again(tmp_path):
+    items = [_item(number, 100) for number in range(1, 6)]
+    marc = {100: {"leader": "leader-100", "fields": []}}
+    _probe(tmp_path, CorpusSession(items)).probe()
+    session = CorpusSession(items[:-1], marc=marc)
+    assert not _probe(tmp_path, session).probe(marc=True).marc_skipped
+    assert [call for call in session.calls if call[0] == "page"] == [("page", 1)]
+
+
+def test_the_source_total_never_comes_from_the_http_cache(tmp_path):
+    class Cached(CorpusSession):
+        off = 0
+
+        @contextmanager
+        def cache_disabled(self):
+            self.off += 1
+            yield
+            self.off -= 1
+
+        def get(self, url, **kwargs):
+            assert self.off or "/public/items" not in url
+            return super().get(url, **kwargs)
+
+    result = _probe(tmp_path, Cached([_item(1, 100)], marc={100: {"leader": "x", "fields": []}})).probe(marc=True)
+    assert not result.failed_units and not result.marc_skipped

@@ -414,3 +414,14 @@ def test_official_rajya_sabha_debates_keep_every_version(tmp_path):
     assert records[1]["pdf_url"] == base + "a%20b.pdf"
     assert {r["source"] for r in records} == {"sansad.in/api_rs/debate/date-wise-debate"}
     assert probe.probe() == []
+
+
+def test_official_needs_the_rajya_sabha(tmp_path, monkeypatch):
+    import pytest
+
+    from commoner_probe import cli
+
+    monkeypatch.setattr("sys.argv", ["commoner-probe", "debates", "--out", str(tmp_path / "out"), "--official"])
+    with pytest.raises(SystemExit, match="Add --house rs"):
+        cli.main()
+    assert not (tmp_path / "out").exists()

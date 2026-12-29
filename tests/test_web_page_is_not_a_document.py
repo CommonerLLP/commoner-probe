@@ -30,6 +30,9 @@ PDF = b"%PDF-1.7 ... %%EOF"
 
 @pytest.mark.parametrize("body, page", [
     (F5, True), (PAGE, True), (b"\xef\xbb\xbf<!doctype html>", True),
+    (b'<?xml version="1.0"?>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0//EN">', True),
+    (b"<!-- a --><!-- b -->\n<html>", True), (b"<!DOCTYPE\nhtml>", True),
+    (b'<?xml version="1.0"?><rss></rss>', False), (b"<!-- never closed", False),
     (PDF, False), (b"PK\x03\x04", False), (b"a,b\n<html>,2", False), (b"", False),
 ])
 def test_is_web_page(body, page):

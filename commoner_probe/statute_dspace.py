@@ -138,7 +138,11 @@ PUBLIC_LIBRARIES_HANDLES = {
 _NOT_SECTIONS = "-dc.identifier.collection:SECTION"
 _AMENDMENT_RE = re.compile(r"\bamendment\b", re.IGNORECASE)
 _HINDI_NAME = re.compile(r"hindi|hn\.pdf$|[\u0900-\u097f]", re.IGNORECASE)
-_ENGLISH_NAME = re.compile(r"eng", re.IGNORECASE)
+# "Bengali", "Beng" and "engineering" hold "eng" too.
+_ENGLISH_NAME = re.compile(r"english|(?<!b)eng(?![a-z])", re.IGNORECASE)
+_OTHER_NAME = re.compile(
+    r"bengali|bangla|marathi|gujarati|tamil|telugu|kannada|malayalam|punjabi|odia|oriya|assamese|urdu"
+    r"|nepali|konkani|manipuri|mizo|[\u0980-\u0dff\u0600-\u06ff]", re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -270,7 +274,7 @@ def file_languages(names: list[str]) -> list[str | None]:
     """
     named = ["hi" if _HINDI_NAME.search(n) else "en" if _ENGLISH_NAME.search(n) else None
              for n in names]
-    if len(names) != 2:
+    if len(names) != 2 or any(_OTHER_NAME.search(n) for n in names):
         return named
     other = {"en": "hi", "hi": "en"}
     if named[0] and named[1]:

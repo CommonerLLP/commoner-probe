@@ -31,7 +31,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from .base import safe_filename_segment
-from .http_client import challenge_reason, get_capped, make_session, refuse_web_page
+from .http_client import _uncached, challenge_reason, get_capped, make_session, refuse_web_page
 from .wayback import iter_captures, latest_capture
 
 
@@ -111,6 +111,8 @@ class _Page(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in self._SKIP:
             self._skip.append(tag)
+        elif self._skip:
+            return
         elif tag == "table":
             self._end_table()  # a table inside a table that nobody closed
             self._rows = []
@@ -296,7 +298,8 @@ class MinistrySeriesProbe:
         access: dict[str, Any] = {"access": "open", "http_status": None, "error": None}
         page = ""
         try:
-            r = self.session.get(url, timeout=60)
+            with _uncached(self.session):
+                r = self.session.get(url, timeout=60)
             access["http_status"] = r.status_code
             page = r.text
             if reason := challenge_reason(r, expect_body=True):
@@ -419,7 +422,8 @@ class MinistrySeriesProbe:
         """
         name = safe_filename_segment(urlparse(row["url"]).path.rsplit("/", 1)[-1])[-120:]
         try:
-            body = get_capped(self.session, row["url"], timeout=180)
+            with _uncached(self.session):
+                body = get_capped(self.session, row["url"], timeout=180)
             refuse_web_page(body, row["url"])
             sha256 = hashlib.sha256(body).hexdigest()
             dest = self.out_dir / "documents" / f"{sha256[:12]}_{name}"

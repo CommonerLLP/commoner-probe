@@ -85,11 +85,41 @@ def _pop_ad(url: str, listing_url: str, fetched_at: Any, text: str | None) -> di
     )
 
 
+def _plain(node: Any) -> str:
+    return re.sub(r"\s+", " ", node.get_text(" ", strip=True))
+
+
+def _links(node: Any, url: str) -> dict[str, str]:
+    """The first link with each text."""
+    links: dict[str, str] = {}
+    for a in node.find_all("a", href=True):
+        links.setdefault(_plain(a).lower(), urljoin(url, a["href"]))
+    return links
+
+
+def _faculty_block(soup: Any, depts: list[str]) -> Any:
+    """The part of the page that holds the disciplines and their own links.
+
+    The page also lists other posts, whose links and dates are not for these ads.
+    """
+    block = soup
+    for node in soup.find_all(True):  # parents come before children
+        if len(_extract_departments(_plain(node))) >= len(depts):
+            block = node
+    # The links can sit beside the list. Stop before a part that holds a second set.
+    while block.parent is not None and not {"apply now", "find out more"} & set(_links(block, "")):
+        texts = [_plain(a).lower() for a in block.parent.find_all("a", href=True)]
+        if texts.count("apply now") > 1 or texts.count("find out more") > 1:
+            break
+        block = block.parent
+    return block
+
+
 def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> list[dict]:
     from bs4 import BeautifulSoup  # lazy: bs4 is the `academia` extra
 
     soup = BeautifulSoup(html, "html.parser")
-    page_text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
+    page_text = _plain(soup)
     if urlsplit(url).path.rstrip("/").endswith("/careers/pop"):
         return [_pop_ad(url, url, fetched_at, page_text)]
 
@@ -98,9 +128,9 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> 
         from .generic import parse as generic_parse
         return generic_parse(html, url, fetched_at, pdf)
 
-    links = {re.sub(r"\s+", " ", a.get_text(" ", strip=True)).lower(): urljoin(url, a["href"])
-             for a in soup.find_all("a", href=True)}
-    closing, closing_status = read_closing_date(page_text)
+    block = _faculty_block(soup, depts)
+    links = _links(block, url)
+    closing, closing_status = read_closing_date(_plain(block))
     start = _PIPE_DEPT_RE.search(page_text).start()
     ads = [
         make_ad(
@@ -119,7 +149,7 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> 
         )
         for dept in depts
     ]
-    pop_url = links.get("professor of practice")
+    pop_url = _links(soup, url).get("professor of practice")
     if pop_url:
         ads.append(_pop_ad(pop_url, url, fetched_at, None))
     return ads

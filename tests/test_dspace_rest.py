@@ -92,3 +92,29 @@ def test_a_dry_run_writes_nothing(run):
 
 def test_a_portal_name_is_a_slug(run):
     assert "lowercase" in run(site(), "--query", "x", "--portal-name", "../x")[1]
+
+
+def test_an_item_with_more_files_than_one_page_gives_them_all():
+    def stream(n):
+        return {"uuid": f"s{n}", "name": f"{n}.pdf", "_links": {"content": {"href": f"https://x.gov.in/{n}"}}}
+
+    class Paged:
+        def get(self, url, *, params, **kwargs):
+            if url.endswith("/core/bundles/b1/bitstreams"):
+                start = params["page"] * 100
+                body = {"_embedded": {"bitstreams": [stream(n) for n in range(start, min(start + 100, 230))]},
+                        "page": {"totalPages": 3}}
+            else:
+                assert params["embed.size"] == "bundles/bitstreams=100"
+                listing = {"_embedded": {"bitstreams": [stream(n) for n in range(100)]}, "page": {"totalElements": 230}}
+                item = {"uuid": "i1", "_embedded": {"bundles": {"_embedded": {"bundles": [
+                    {"uuid": "b1", "name": "ORIGINAL", "_embedded": {"bitstreams": listing}}]}}}}
+                body = {"_embedded": {"searchResult": {"page": {"totalElements": 1}, "_embedded": {
+                    "objects": [{"_embedded": {"indexableObject": item}}]}}}}
+            return type("R", (), {"raise_for_status": lambda s: None, "json": lambda s: body})()
+
+    (item,) = dspace_rest.DSpaceRest("https://x.gov.in/server/api", session=Paged(), sleep=0).search(with_files=True)
+    assert [f["name"] for f in dspace_rest.files(item)] == [f"{n}.pdf" for n in range(230)]
+    item["_embedded"]["bundles"]["_embedded"]["bundles"][0]["_embedded"]["bitstreams"]["_embedded"]["bitstreams"].pop()
+    with pytest.raises(dspace_rest.IncompleteListing, match="counted 230 bitstreams and listed 229"):
+        dspace_rest.files(item)

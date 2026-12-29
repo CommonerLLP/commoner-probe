@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from urllib.parse import parse_qs, urlparse
 
@@ -158,3 +159,32 @@ def test_a_dry_run_writes_nothing(run):
 
 def test_a_wrong_lok_sabha_is_refused(run):
     assert "no such Lok Sabha" in run(Site(), "--loksabhas", "99")[1]
+
+
+def test_a_replaced_report_keeps_the_first_one(run):
+    (first,), _ = run(Site(rs=[rs_row(irUrl="https://sansad.in/getFile/v1")]), "--house", "rs", "--download")
+    (second,), _ = run(Site(rs=[rs_row(irUrl="https://sansad.in/getFile/v2")], body=PDF.replace(b"x", b"y")),
+                       "--house", "rs", "--download")
+    assert first["key"] == second["key"]
+    for record in (first, second):
+        (document,) = record["documents"]
+        assert hashlib.sha256((run.out / document["path"]).read_bytes()).hexdigest() == document["sha256"]
+
+
+def test_a_change_recorded_without_download_still_names_the_saved_file(run):
+    (first,), _ = run(Site(rs=[rs_row()]), "--house", "rs", "--download")
+    (second,), _ = run(Site(rs=[rs_row(status="DROPPED")]), "--house", "rs")
+    assert second["documents"] == first["documents"] and second["documents"][0]["sha256"]
+
+
+def test_twin_rows_keep_their_keys_when_the_site_reorders_them(run):
+    a, b, c = (rs_row(extent=text) for text in ("(a) one", "(b) two", "(c) three"))
+    first, _ = run(Site(rs=[a, b]), "--house", "rs")
+    keys = {r["text"]: r["key"] for r in first}
+    assert len(set(keys.values())) == 2
+    assert run(Site(rs=[b, a]), "--house", "rs")[0] == []
+    assert run(Site(rs=[b]), "--house", "rs")[0] == []  # the first row went away
+    (changed,), _ = run(Site(rs=[{**b, "status": "DROPPED"}, a]), "--house", "rs")
+    assert changed["key"] == keys["(b) two"]
+    (new,), _ = run(Site(rs=[c, {**b, "status": "DROPPED"}, a]), "--house", "rs")
+    assert new["text"] == "(c) three" and new["key"] not in keys.values()
