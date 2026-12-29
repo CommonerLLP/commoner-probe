@@ -1,0 +1,565 @@
+{
+  "checked": {
+    "india": "2026-12-29"
+  },
+  "sources": {
+    "abhilekh-patal": {
+      "only_from": "",
+      "places": {
+        "India": "blocked"
+      },
+      "reason": "ChallengeBlocked: abhilekh-patal.in answered with the AWS WAF challenge (HTTP 202), not the catalogue. This source requires India-region egress; a headless browser does not clear it. Run this probe fr",
+      "since": "2026-12-29",
+      "status": "blocked"
+    },
+    "academic-jobs-amu": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "academic-jobs-anna-university": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "academic-jobs-generic": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "academic-jobs-iim-recruit": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "academic-jobs-iit-gandhinagar": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "academic-jobs-iit-hyderabad": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "academic-jobs-iit-indore": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "academic-jobs-iit-kanpur": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "academic-jobs-iit-rolling": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "academic-jobs-private-university": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "attendance-ls": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "bills-ls": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "bills-rs": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "budget-rbi": {
+      "only_from": "",
+      "places": {
+        "India": "blocked"
+      },
+      "reason": "document: a bot filter answered, not the source",
+      "since": "2026-12-29",
+      "status": "blocked"
+    },
+    "budget-union": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "cag-finance-accounts": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "ckan-opencity-gba": {
+      "only_from": "",
+      "places": {
+        "India": "blocked"
+      },
+      "reason": "HTTP 403",
+      "since": "2026-12-29",
+      "status": "blocked"
+    },
+    "committees-ls": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "committees-members-ls": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "committees-rs": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "dchb-town": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "debates-ls": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "debates-rs": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "doe-pay-allowances": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "dpe-csr": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "go-register-ap": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "indiacode": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "koha-niti": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "legacy-dspace-assam-ala": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "mca-csr": {
+      "only_from": "",
+      "places": {
+        "India": "blocked"
+      },
+      "reason": "ChallengeDetected: https://mcacdm.nic.in/csr-data: MCA asks for a captcha on every export, and a person must type it. Run `commoner-probe mca-csr --type-captcha`. Or download the CSV in a browser and ",
+      "since": "2026-12-29",
+      "status": "blocked"
+    },
+    "mines-dmft-ministry": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "mines-dmft-odisha": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "ministry-ddg-dea": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "ministry-ddg-dst": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "ministry-ddg-mha": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "mospi-udise": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "municipal-budget-gnctd": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "municipal-budget-mcd": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "myneta-ls2024": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "nada": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "niti-annual-report": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "prs-bill-track": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "prs-mp-track-ls": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "prs-mp-track-rs": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "prs-report-summaries": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "prs-vital-stats": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "questions-list-ls": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "questions-list-rs": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "rera-haryana": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "rera-karnataka": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "rera-tamil-nadu": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "sansad-ls": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "sansad-rs": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "sansad-tabled": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "sessions-ls": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "sessions-rs": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "shrug": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "state-assembly-neva": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "state-assembly-probe-neva": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "udise-docs": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    },
+    "wayback-recover": {
+      "only_from": "",
+      "places": {
+        "India": "fresh"
+      },
+      "reason": "",
+      "since": "2026-12-29",
+      "status": "fresh"
+    }
+  }
+}
