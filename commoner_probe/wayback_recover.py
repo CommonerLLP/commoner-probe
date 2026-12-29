@@ -77,7 +77,7 @@ from typing import Any, Callable, Iterable, Iterator, Sequence
 from urllib.parse import urlparse
 
 from .base import safe_filename_segment
-from .http_client import make_session, read_capped_response
+from .http_client import ArchiveRefused, make_session, read_capped_response
 from .wayback import CDX_API, REPLAY_BASE
 
 __all__ = [
@@ -328,6 +328,8 @@ def _read_index(
             if not isinstance(payload, list):
                 raise ValueError(f"index returned {type(payload).__name__}, not rows")
             return payload
+        except ArchiveRefused as exc:
+            raise IndexUnavailable(str(exc)) from exc
         except Exception as exc:  # noqa: BLE001,PERF203 - retry is the point
             last = exc
             if attempt < retries - 1:
@@ -459,6 +461,8 @@ def fetch_capture(
                 return None, f"{capture.timestamp}: HTTP {status}", False
             else:
                 return read_capped_response(resp), "", False
+        except ArchiveRefused as exc:
+            return None, f"{capture.timestamp}: throttled {exc}", True
         except Exception as exc:  # noqa: BLE001 - the reason is the product
             text = f"{type(exc).__name__}: {exc}"
             throttled = _is_throttle(text)

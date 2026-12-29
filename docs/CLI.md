@@ -1039,6 +1039,33 @@ commoner-probe indiacode --out data/indiacode --all-states --max-acts 5
 | `--rpp` | `100` | Results per listing page |
 | `--dry-run` | off | Emit one planning record per state without fetching |
 
+### `commoner-probe document-listing` — the documents of a government web page
+
+```bash
+commoner-probe document-listing --out data/external-debt \
+  --url https://dea.gov.in/reports-external-debt --download
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output directory |
+| `--url` | required | The first page of the list |
+| `--match` | — | Keep only the titles that fit this pattern |
+| `--download` | off | Save the files. Without it, the run only lists them |
+| `--max-bytes` | `536870912` | Refuse a file larger than this |
+| `--sleep` | `2.0` | Seconds between requests |
+| `--dry-run` | off | Print the records without writing anything |
+
+It reads two layouts: the cards of the shared government design, and a table with a row
+for each document. It follows the "next page" link to the end of the list. A page with
+no list that it can read is an error, never an empty result. A `no_file` row is a document
+that the page names without a link. A table gives its PDF files
+alone, and no date.
+
+One address can hold a new report every year. The printed date is part of the key and of
+the file's name, so a new edition does not replace an old one. A saved file is not
+fetched again while its sha256 is right.
+
 ### `commoner-probe dataverse` — files of a Dataverse dataset
 
 ```bash
@@ -1154,10 +1181,11 @@ reports, because a library weeds items. That case does not withhold `--marc`.
 Two counts cannot prove that the same items are on disk. A weeded item can pay
 for an item that the walk missed, and both counts stay equal.
 
-**A `holdings_count` keeps the value from the run that wrote it.** A later run
-does not rewrite a `koha_biblio` row that the manifest already holds. So a biblio
-that gains a holding keeps its old count. Count the `koha_item` rows yourself
-when you need the current number.
+**When a title gains a copy, the next `--marc` run writes a new `koha_biblio`
+row with the new `holdings_count`.** The older row stays. Read the last row for
+each `key`, or you count that title twice. The run asks the source again only for
+the titles whose count changed. A count never falls, because the disk keeps the
+items that a library removes.
 
 A `--marc` run over a corpus that the last walk completed still asks the source
 for page 1. Zero requests cannot prove that a corpus is still complete. When the
@@ -1517,6 +1545,10 @@ Statuses are distinct on purpose: `no-capture` means the index served rows and
 none was an HTTP 200 capture; `unverified` means bytes arrived and none formed a
 whole document; `fetch-failed` means no bytes arrived; `throttled` means the
 archive refused, which is never evidence of absence.
+
+**The archive is a free public library, so ask for little.** Requests go at least 5
+seconds apart. When the archive answers HTTP 429, the run sends it nothing more, marks
+the remaining files `throttled`, and exits 1. Wait some hours before you run it again.
 
 ### `commoner-probe shrug` — SHRUG village-level socioeconomic tables
 

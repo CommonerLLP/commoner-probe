@@ -59,6 +59,7 @@ from .records import (
     ManifestCourtRecord,
     ManifestDataverseRecord,
     ManifestDchbTownReleaseRecord,
+    ManifestDocumentListingRecord,
     ManifestDoePayAllowancesRecord,
     ManifestDpeCsrRecord,
     ManifestDspaceRestRecord,
@@ -278,6 +279,12 @@ class Corpus:
             if d.get("kind") in ("census_handbook_district", "census_handbook_book"):
                 yield ManifestCensusHandbookRecord.from_dict(d)
 
+    def manifest_document_listing(self) -> Iterator[ManifestDocumentListingRecord]:
+        """Stream the documents of a listing. The last row for a key is the current one."""
+        for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
+            if d.get("kind") == "listed_document":
+                yield ManifestDocumentListingRecord.from_dict(d)
+
     def manifest_dataverse(self) -> Iterator[ManifestDataverseRecord]:
         """Stream the files of Dataverse datasets. The last row for a key is the current one."""
         for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
@@ -397,7 +404,11 @@ class Corpus:
                 yield ManifestKohaItemRecord.from_dict(d)
 
     def manifest_koha_biblios(self) -> Iterator[ManifestKohaBiblioRecord]:
-        """Stream held-biblio MARC records from a Koha public REST API."""
+        """Stream held-biblio MARC records from a Koha public REST API.
+
+        A biblio whose holdings count changed has more than one row. The last row
+        for a key is the current one.
+        """
         for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
             if d.get("kind") == "koha_biblio":
                 yield ManifestKohaBiblioRecord.from_dict(d)
@@ -585,6 +596,7 @@ class Corpus:
         "manifest_floor_debates": "manifest_floor_debates",
         "manifest_govt_assurances": "manifest_govt_assurance",
         "manifest_dataverse": "manifest_dataverse",
+        "manifest_document_listing": "manifest_document_listing",
         "manifest_ministry_series": "manifest_ministry_series",
         "manifest_census_handbooks": "manifest_census_handbook",
         "manifest_bills": "manifest_bills",

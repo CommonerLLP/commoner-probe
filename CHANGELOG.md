@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.35.0 — 2026-12-30
+
+**A `koha` manifest can now hold more than one row for a title.** When a library
+adds a copy, the next `--marc` run writes a new `koha_biblio` row with the new
+`holdings_count`. Read the last row for each `key`. A sum over all rows counts such
+a title twice.
+
+This release is a MINOR. Nothing is renamed or removed.
+
+### Added
+
+- **`document-listing`.** Lists the documents of a government web page, across all its
+  pages, and saves them if asked. It reads the cards of the shared government design and
+  the older tables. The Finance Ministry's external debt reports are one such page.
+
+### Changed
+
+- **`koha --marc` corrects old counts.** Run it again on a corpus whose
+  `holdings_count` values were too low. It asks the source only for the titles whose
+  count changed. The run report says how many changed.
+
+- **Requests to the Wayback Machine are slower, and stop when it asks.** They go at least
+  5 seconds apart. One HTTP 429 ends them for the whole run. Before, one refused file
+  could cause 15 requests. `wayback-recover` now exits 1 when the archive refused a file.
+
+### Fixed
+
+- **A redirect to a private address is refused.** With `commoner-probe[http]`, only the
+  first address was checked. A site could redirect a request to a machine on your own
+  network. The client without the extra already checked each redirect.
+- **The client without the extra gives the address that answered.** After a redirect,
+  `response.url` was still the first address.
+
 ## 0.34.0 — 2026-12-29
 
 This release is a MINOR. It adds a command. Nothing is renamed or removed.

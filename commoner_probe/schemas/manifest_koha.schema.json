@@ -32,7 +32,7 @@
     "embedded": { "type": "object" },
     "page": { "type": "integer", "minimum": 1 },
     "source_total_count": { "type": "integer", "minimum": 0 },
-    "holdings_count": { "type": "integer", "minimum": 1 },
+    "holdings_count": { "type": "integer", "minimum": 1, "description": "Held items of this biblio on disk when the row was written. A later run writes a new row when the count changes. The last row for a key is the current one." },
     "marc": { "type": "object" },
     "status": { "type": "string", "const": "metadata_only" },
     "probed_at": { "type": "string" }

@@ -868,6 +868,31 @@ class ManifestCensusHandbookRecord:
 
 
 @dataclass
+class ManifestDocumentListingRecord:
+    """One document that a government web page lists (kind='listed_document')."""
+
+    key: str
+    run_id: str
+    kind: str
+    record_type: str
+    source: str
+    page: str
+    status: str
+    probed_at: str
+    title: str | None = None
+    published: str | None = None
+    url: str | None = None
+    path: str | None = None
+    bytes: int | None = None
+    sha256: str | None = None
+    error: str | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ManifestDocumentListingRecord":
+        return _from_dict(cls, d)
+
+
+@dataclass
 class ManifestDataverseRecord:
     """One file of a Dataverse dataset (kind='dataverse_file')."""
 
@@ -1807,6 +1832,7 @@ __all__ = [
     "ManifestGovtAssuranceRecord",
     "ManifestLegacyDspaceRecord",
     "ManifestDataverseRecord",
+    "ManifestDocumentListingRecord",
     "ManifestMinistrySeriesRecord",
     "ManifestKohaItemRecord",
     "ManifestKohaBiblioRecord",

@@ -9,6 +9,7 @@ All tests monkeypatch urlopen — no network, no real robots.txt fetch.
 
 from __future__ import annotations
 
+import io
 import socket
 import types
 import urllib.error
@@ -955,3 +956,52 @@ def test_make_session_passes_the_tls_switch_through():
         assert inner.verify is False
     else:
         assert s._ssl_context is not None
+
+
+def test_a_redirect_to_a_private_address_is_refused_before_it_is_sent(monkeypatch):
+    """The guard ran on the first URL alone, and requests followed the rest."""
+    pytest.importorskip("requests")
+    import http.server
+    import threading
+
+    from commoner_probe import http_client as hc
+
+    asked = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(302 if self.path == "/go" else 200)
+            self.send_header("Location", "/secret")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setattr(hc, "is_safe_url", lambda url: url.endswith("/go"))
+        with pytest.raises(ValueError, match="SSRF guard.*/secret"):
+            hc.make_session(rate_limit_sec=0).get(
+                f"http://127.0.0.1:{server.server_port}/go", respect_robots=False, timeout=5)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert asked == ["/go"]
+
+
+def test_the_client_without_the_extra_gives_the_address_that_answered(monkeypatch):
+    """`requests` gives the last address of a redirect, and a page's links depend on it."""
+    class _Answer(io.BytesIO):
+        status, headers, url = 200, {}, "https://www.example.org/new/"
+
+    class _Opener:
+        def open(self, request, timeout):
+            return _Answer(b"page")
+
+    monkeypatch.setattr(hc, "is_safe_url", lambda url: True)
+    monkeypatch.setattr(hc.urllib.request, "build_opener", lambda *_: _Opener())
+    session = hc.StdlibSession(rate_limit_sec=0)
+    assert session.get("https://example.org/old", respect_robots=False).url == "https://www.example.org/new/"
