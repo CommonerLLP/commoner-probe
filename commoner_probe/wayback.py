@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from .http_client import make_session
+from .http_client import ArchiveRefused, make_session
 
 CDX_API = "https://web.archive.org/cdx/search/cdx"
 SAVE_BASE = "https://web.archive.org/save/"
@@ -439,6 +439,8 @@ def iter_captures(
                     )
                 payload = parsed
                 break
+            except ArchiveRefused as exc:
+                raise IndexUnavailable(str(exc)) from exc
             except Exception as exc:  # noqa: PERF203 - retry is the point
                 last_exc = exc
                 if attempt < retries - 1:

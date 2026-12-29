@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.35.0 — unreleased
+## 0.35.0 — 2026-12-30
 
 **A `koha` manifest can now hold more than one row for a title.** When a library
 adds a copy, the next `--marc` run writes a new `koha_biblio` row with the new
@@ -20,6 +20,10 @@ This release is a MINOR. Nothing is renamed or removed.
 - **`koha --marc` corrects old counts.** Run it again on a corpus whose
   `holdings_count` values were too low. It asks the source only for the titles whose
   count changed. The run report says how many changed.
+
+- **Requests to the Wayback Machine are slower, and stop when it asks.** They go at least
+  5 seconds apart. One HTTP 429 ends them for the whole run. Before, one refused file
+  could cause 15 requests. `wayback-recover` now exits 1 when the archive refused a file.
 
 ### Fixed
 

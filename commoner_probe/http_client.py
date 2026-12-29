@@ -96,8 +96,13 @@ RETRY_AFTER_MAX_SEC = 30.0
 # that accepts the connection but never responds (observed against some
 # government portals). We fetch robots.txt ourselves with this timeout instead.
 ROBOTS_TIMEOUT_SEC = 10.0
+# The Wayback Machine is a free public library that is often overloaded. It gets one
+# request in this many seconds. After one HTTP 429, this process sends it nothing more.
+WAYBACK_HOST = "web.archive.org"
+WAYBACK_INTERVAL_SEC = 5.0
 
 _last_request_by_domain: dict[str, float] = {}
+_refused_by: set[str] = set()
 # Keyed by (domain, user_agent): the robots.txt fetch is made with a specific
 # identity and the parsed rules are UA-specific, so keying by domain alone
 # let the first session's result stick for every later session with a
@@ -188,7 +193,27 @@ def _retry_delay(attempt: int, resp: Any) -> float:
     return base / 2 + random.uniform(0, base / 2)
 
 
+class ArchiveRefused(RuntimeError):
+    """The Wayback Machine answered HTTP 429, so this process asks it nothing more."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            f"HTTP 429 {WAYBACK_HOST}: the Internet Archive asked for fewer requests. "
+            "This run sends it no more. Wait some hours, then run the command again")
+
+
+def _heed_refusal(domain: str, status: int) -> None:
+    """Stop for good when the Wayback Machine asks for fewer requests."""
+    if domain == WAYBACK_HOST and status == 429:
+        _refused_by.add(domain)
+        raise ArchiveRefused
+
+
 def _rate_limit(domain: str, min_interval_sec: float) -> None:
+    if domain in _refused_by:
+        raise ArchiveRefused
+    if domain == WAYBACK_HOST:
+        min_interval_sec = max(min_interval_sec, WAYBACK_INTERVAL_SEC)
     last = _last_request_by_domain.get(domain, 0.0)
     wait = min_interval_sec - (time.monotonic() - last)
     if wait > 0:
@@ -655,6 +680,7 @@ class StdlibSession:
                 return StdlibResponse(url, resp.status, body,
                                       dict(getattr(resp, "headers", None) or {}))
         except urllib.error.HTTPError as exc:
+            _heed_refusal(urlparse(url).netloc, exc.code)
             return StdlibResponse(url, exc.code, exc.read(),
                                   dict(getattr(exc, "headers", None) or {}))
 
@@ -843,12 +869,15 @@ if requests is not None:
                     raise PermissionError(f"Disallowed by robots.txt: {url}")
             domain = urlparse(url).netloc
             _rate_limit(domain, self.rate_limit_sec)
+            if domain == WAYBACK_HOST:
+                max_attempts = 1  # its callers hold the retries, and the two would multiply
             if self._verify is not None:
                 kwargs.setdefault("verify", self._verify)
             last_exc: Exception | None = None
             for attempt in range(max_attempts):
                 try:
                     resp = self._session.request(method, url, **kwargs)
+                    _heed_refusal(domain, resp.status_code)
                     if (
                         500 <= resp.status_code < 600
                         or resp.status_code in RETRYABLE_STATUSES

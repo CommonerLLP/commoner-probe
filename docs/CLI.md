@@ -1546,6 +1546,10 @@ none was an HTTP 200 capture; `unverified` means bytes arrived and none formed a
 whole document; `fetch-failed` means no bytes arrived; `throttled` means the
 archive refused, which is never evidence of absence.
 
+**The archive is a free public library, so ask for little.** Requests go at least 5
+seconds apart. When the archive answers HTTP 429, the run sends it nothing more, marks
+the remaining files `throttled`, and exits 1. Wait some hours before you run it again.
+
 ### `commoner-probe shrug` — SHRUG village-level socioeconomic tables
 
 ```bash

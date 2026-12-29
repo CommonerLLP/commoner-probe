@@ -1284,6 +1284,7 @@ def wayback_recover_cmd(args: argparse.Namespace) -> None:
     urls = list(args.url or [])
     if args.urls:
         urls += [ln.strip() for ln in Path(args.urls).read_text().splitlines() if ln.strip()]
+    throttled = 0
     try:
         for record in recover(
             Path(args.out),
@@ -1294,8 +1295,12 @@ def wayback_recover_cmd(args: argparse.Namespace) -> None:
             verify=args.verify,
         ):
             print(json.dumps(record, ensure_ascii=False))
+            throttled += record["status"] == "throttled"
     except IndexUnavailable as exc:
         raise SystemExit(str(exc)) from exc
+    if throttled:
+        raise SystemExit(f"wayback-recover: the Internet Archive refused {throttled} file(s). "
+                         "Wait some hours, then run the command again.")
 
 
 def shrug_cmd(args: argparse.Namespace) -> None:
