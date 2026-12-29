@@ -12,6 +12,10 @@ Finance Ministry's external debt reports on nine pages.
 **One address can hold a new report every year.** That page serves its newest yearly
 report as ``IED.pdf``. So the date that the page prints is part of a record's key and
 of the file's name, and a new edition does not replace an old one.
+
+**A title can carry the wrong file.** On the same page, three titles from 2006 and 2007
+give one report, for December 2005. The title for 2009-10 gives the report for 2011-12.
+Compare the ``sha256`` values, and read the first page before you trust a title.
 """
 
 from __future__ import annotations
