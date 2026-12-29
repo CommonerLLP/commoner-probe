@@ -22,9 +22,9 @@ from urllib.parse import urljoin, urlsplit
 from .._common import PLACEHOLDER_INSTITUTION_ID, iso, stable_id
 from ..pdf_text import (
     find_category_breakdown,
-    find_deadline,
     find_publications,
-    parse_deadline_iso,
+    find_rolling,
+    read_closing_date,
 )
 from .generic import CLOSING_HINTS, DATE_RE, _to_iso
 from .parser_utils import classify_document, in_site_chrome
@@ -83,6 +83,7 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> 
     for pdf_url, anchor_text in deduped[:_MAX_PDF_CANDIDATES]:
         excerpt: str | None = None
         deadline_iso: str | None = None
+        deadline_status = "not_examined"
         publications: str | None = None
         category_breakdown: dict | None = None
         pdf_path: str | None = None
@@ -94,7 +95,7 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> 
                 pdf_parsed = True
                 joined = re.sub(r"\s+", " ", text).strip()
                 excerpt = (joined[:_EXCERPT_MAX_CHARS] + "…") if len(joined) > _EXCERPT_MAX_CHARS else joined
-                deadline_iso = parse_deadline_iso(find_deadline(text))
+                deadline_iso, deadline_status = read_closing_date(text)
                 publications = find_publications(text)
                 category_breakdown = find_category_breakdown(text)
 
@@ -113,6 +114,7 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> 
             "pay_scale": None,
             "publication_date": None,
             "closing_date": deadline_iso,
+            "closing_date_status": deadline_status,
             "original_url": pdf_url,
             "snapshot_fetched_at": iso(fetched_at),
             "parse_confidence": 0.6,
@@ -172,6 +174,8 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> 
         })
 
     if not out:
+        # A date on this page belongs to some other notice, so only the wording counts.
+        rolling = find_rolling(soup.get_text(" ", strip=True))
         out.append({
             "id": stable_id("iim-stub", url),
             "institution_id": PLACEHOLDER_INSTITUTION_ID,
@@ -186,6 +190,7 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> 
             "pay_scale": None,
             "publication_date": None,
             "closing_date": None,
+            "closing_date_status": "rolling" if rolling else "not_found",
             "original_url": url,
             "snapshot_fetched_at": iso(fetched_at),
             "parse_confidence": 0.5,

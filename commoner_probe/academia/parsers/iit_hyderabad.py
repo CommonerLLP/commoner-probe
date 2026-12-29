@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 from .._common import stable_id
 from ..ad_factory import make_ad
-from ..pdf_text import parse_deadline_iso, read_deadline
+from ..pdf_text import read_closing_date
 from .parser_utils import (
     classify_document,
     classify_post_type,
@@ -49,15 +49,7 @@ def parse(html: str, url: str, fetched_at: Any, pdf: Callable | None = None) -> 
         pdf_path = text = None
         if pdf is not None and abs_url.lower().endswith(".pdf"):
             pdf_path, text = pdf.pdf_text(abs_url)
-        raw_deadline, deadline_status = read_deadline(text)
-        # A raw date this parser cannot normalise is not published. The numeric
-        # patterns accept a two-digit year and `parse_deadline_iso` reads only
-        # four, so `22/04/26` would otherwise reach the corpus verbatim beside
-        # every other parser's ISO value. `not_found` is the honest status: the
-        # document was read and no usable date came out of it.
-        closing_iso = parse_deadline_iso(raw_deadline)
-        if raw_deadline and not closing_iso:
-            deadline_status = "not_found"
+        closing_iso, deadline_status = read_closing_date(text)
 
         ads.append(make_ad(
             id=stable_id("iith", abs_url, title),

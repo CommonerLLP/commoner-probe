@@ -48,8 +48,9 @@ def make_ad(
 
     ``closing_date_status`` says what a null ``closing_date`` means. It
     defaults to ``not_examined``, which is true of any parser that reads only
-    the listing page. A parser that opens the document must set it from
-    ``pdf_text.read_deadline``, or it claims not to have looked when it did.
+    a link to the advertisement. A parser that reads the advertisement itself, as a
+    PDF or as the listing page, must set it from ``pdf_text.read_closing_date``,
+    or it claims not to have looked when it did.
     """
     closing_str = closing_date.isoformat() if hasattr(closing_date, "isoformat") else closing_date
     pub_str = publication_date.isoformat() if hasattr(publication_date, "isoformat") else publication_date

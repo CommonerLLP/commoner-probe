@@ -18,6 +18,8 @@ import re
 from typing import Any, Callable, Optional
 from urllib.parse import urljoin
 
+from ..pdf_text import find_rolling
+
 JOB_HINT_RE = re.compile(
     r"\b(faculty|professor|lecturer|academic\s+associate|research\s+fellow|"
     r"research\s+positions?|post[- ]?doc|teaching\s+fellow|visiting\s+scholar)\b",
@@ -112,8 +114,15 @@ def _contract(title: str) -> str:
 
 def _make_ad(title: str, url: str, fetched_at: Any, excerpt: str,
              closing: Optional[str] = None, apply_url: Optional[str] = None,
-             confidence: float = 0.55, excerpt_cap: int = 700) -> dict:
+             confidence: float = 0.55, excerpt_cap: int = 700, read: bool = True) -> dict:
+    """*read* is False when *excerpt* only surrounds a link to the advertisement."""
     title = _clean(title)[:220]
+    if closing:
+        closing_status = "read"
+    elif not read:
+        closing_status = "not_examined"
+    else:
+        closing_status = "rolling" if find_rolling(excerpt) else "not_found"
     excerpt = _clean(excerpt)[:excerpt_cap]
     return {
         "id": _stable_id("private", url, title, closing or ""),
@@ -129,6 +138,7 @@ def _make_ad(title: str, url: str, fetched_at: Any, excerpt: str,
         "pay_scale": None,
         "publication_date": None,
         "closing_date": closing,
+        "closing_date_status": closing_status,
         "original_url": url,
         "snapshot_fetched_at": fetched_at.isoformat() if hasattr(fetched_at, "isoformat") else str(fetched_at),
         "parse_confidence": confidence,
@@ -211,7 +221,7 @@ def _link_ads(soup, base_url: str, fetched_at: Any) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
-        ads.append(_make_ad(title, href, fetched_at, parent, _parse_date(parent), href, 0.5))
+        ads.append(_make_ad(title, href, fetched_at, parent, _parse_date(parent), href, 0.5, read=False))
     return ads
 
 
