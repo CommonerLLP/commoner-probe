@@ -26,7 +26,7 @@ keys, so remove the old ones.
 **India Code moved to a new site and gave every document a new handle.** Use a new
 `--out` for `indiacode`. `act_id` and `actid` still join a record to an old one.
 
-This release is a MINOR. It adds two commands, functions, options, manifest fields
+This release is a MINOR. It adds three commands, functions, options, manifest fields
 and an `error` status for three commands.
 Nothing is renamed or removed.
 
@@ -37,6 +37,17 @@ Nothing is renamed or removed.
 - **`python -m commoner_probe.bihar_aangan visits`.** Harvests Bihar's register of
   visits to Anganwadi centres, one file for each project and year. A failed page
   never reads as an empty report.
+- **`assurances`.** Records the promises that ministers made in both houses, with
+  their status. A later run adds a row only when an assurance changed.
+- **`debates --house rs --official`.** Reads the Rajya Sabha's official debates from
+  1952, in every version that the site holds.
+- **`MPRoster.rs_term_years` and `rs_sitting_members`.** Each Rajya Sabha term with
+  its dates and the reason it ended.
+- **`ministry-ddg` reads the Ministries of Culture and Steel.**
+- **`ministry_pdf_index.parse_document_table`.** Lists the PDFs of any document table
+  on a government site. A row with no title says so.
+- **`invariants.archive_members` and `require_all_members`.** They raise when a reader
+  skips part of a zip archive.
 - **`max_attempts` on `RetrySession.get` and `post`.** For a request that is slow to
   answer, where the caller decides whether to ask again.
 - **`academia.pdf_text.read_closing_date`.** The ISO date and its status together.
@@ -68,8 +79,10 @@ Nothing is renamed or removed.
 - **`robots.txt` is not followed for `goir.ap.gov.in`.** Andhra Pradesh asks
   every client to stay off its Government Orders, which are official public
   records. The probe keeps its real name and waits 5 seconds between requests.
-- **`budget` and `mines-dmft` write each manifest row as they save the file.** A
-  run that stops midway keeps its records.
+- **`budget`, `mines-dmft` and `ministry-ddg` write each manifest row as they save the
+  file.** A run that stops midway keeps its records.
+- **`ministry-ddg` goes on after a file that fails.** The file gets an `error` row, and
+  the command exits 1. It used to stop and record nothing.
 - **`koha` sends progress lines to stderr.** Its stdout carries only records.
 
 ### Fixed

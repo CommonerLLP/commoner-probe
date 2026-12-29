@@ -61,6 +61,7 @@ from .records import (
     ManifestDpeCsrRecord,
     ManifestDspaceRestRecord,
     ManifestFloorDebateRecord,
+    ManifestGovtAssuranceRecord,
     ManifestIndiaCodeRecord,
     ManifestKohaBiblioRecord,
     ManifestKohaItemRecord,
@@ -267,6 +268,12 @@ class Corpus:
         for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
             if d.get("kind") == "academic_job_posting":
                 yield ManifestAcademicJobRecord.from_dict(d)
+
+    def manifest_govt_assurances(self) -> Iterator[ManifestGovtAssuranceRecord]:
+        """Stream Government Assurance rows from manifest.jsonl, history included."""
+        for d in _iter_jsonl(self.out_dir / "manifest.jsonl"):
+            if d.get("kind") == "govt_assurance":
+                yield ManifestGovtAssuranceRecord.from_dict(d)
 
     def manifest_floor_debates(self) -> Iterator[ManifestFloorDebateRecord]:
         """Stream Lok Sabha floor-debate records from manifest.jsonl."""
@@ -555,6 +562,7 @@ class Corpus:
         "manifest_budget": "manifest_budget",
         "manifest_academic_jobs": "manifest_academic_jobs",
         "manifest_floor_debates": "manifest_floor_debates",
+        "manifest_govt_assurances": "manifest_govt_assurance",
         "manifest_bills": "manifest_bills",
         "manifest_indiacode": "manifest_indiacode",
         "manifest_attendance": "manifest_attendance",

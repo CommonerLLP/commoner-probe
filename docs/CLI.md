@@ -918,7 +918,38 @@ commoner-probe debates \
 | `--from-date` / `--to-date` | — | ISO date bounds (YYYY-MM-DD) |
 | `--max-records` | — | Stop after N new records per Lok Sabha |
 | `--download` | off | Download each day's transcript PDF (+ sha256) |
+| `--official` | off | Rajya Sabha only: read the official debates, 1952 onwards |
 | `--dry-run` | off | List candidate sitting dates without fetching PDFs |
+
+The Rajya Sabha has two sources. The default, the verbatim text, has nothing for
+the early sessions. `--house rs --official` reads the official debates from session 1
+in 1952. A day can hold several versions: Floor (as spoken), Hindi, English, and
+Part-1 Questions and Answers. Each is one record, named in `segment`.
+
+### `commoner-probe assurances` — promises that ministers made in Parliament
+
+```bash
+commoner-probe assurances --out data/assurances --house ls --loksabhas 18 --sessions 7
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output corpus directory |
+| `--house` | `both` | `ls`, `rs` or `both` |
+| `--loksabhas` | `18` | Comma-separated Lok Sabha numbers |
+| `--sessions` | every session | Comma-separated session numbers |
+| `--max-records` | no limit | Stop after N new or changed records |
+| `--download` | off | Save the linked PDFs too |
+| `--dry-run` | off | Print the records without writing anything |
+| `--sleep` | `0.5` | Seconds between requests |
+
+An assurance number is not unique, because one question can hold several promises.
+Count by `key`. `question_key` joins an assurance to its question in a `sansad`
+corpus.
+
+Run the command again to record what changed. A changed assurance gets a new row,
+so the last row for a key is the current one and the earlier rows are its history.
+The command exits 1 when a session or a file did not arrive.
 
 ### `commoner-probe indiacode` — state Acts, amendments, rules, notifications
 

@@ -46,7 +46,7 @@ import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 from urllib.parse import urlencode
 
 from .base import safe_filename_segment
@@ -58,6 +58,7 @@ LS_DEBATE_API = "https://sansad.in/api_ls/debate/text-of-debate"
 LS_SESSION_DATES_API = "https://sansad.in/api_ls/business/AllLoksabhaAndSessionDates"
 SESSION_DATES_API = LS_SESSION_DATES_API
 RS_DEBATE_API = "https://rsdoc.nic.in/business/BusinessVerbatim"
+RS_OFFICIAL_API = "https://sansad.in/api_rs/debate/date-wise-debate"
 RS_SESSION_DATES_API = "https://sansad.in/api_rs/business/sessionDates"
 
 HEADERS = {
@@ -111,7 +112,10 @@ class DebateProbe:
         sessions_api: str = LS_SESSION_DATES_API,
         rs_api_url: str = RS_DEBATE_API,
         rs_sessions_api: str = RS_SESSION_DATES_API,
+        rs_official: bool = False,
     ) -> None:
+        """*rs_official* reads the Rajya Sabha's official debates, 1952 onwards, in
+        place of the verbatim text, which has nothing for the early sessions."""
         self.out_dir = out_dir
         self.sleep = sleep
         self.loksabhas = loksabhas or [18]
@@ -125,6 +129,7 @@ class DebateProbe:
         self.sessions_api = sessions_api
         self.rs_api_url = rs_api_url
         self.rs_sessions_api = rs_sessions_api
+        self.rs_official = rs_official
         self.manifest = out_dir / "manifest.jsonl"
         self.pdf_dir = out_dir / "pdfs" / "debates"
         self.session = make_session()
@@ -226,6 +231,47 @@ class DebateProbe:
         ]
         return full_day or pdfs
 
+    def rs_official_debates(self, session_no: int) -> dict[str, list[dict]]:
+        """``{date: [{"Name", "FileUrl"}]}`` for one session, oldest date first.
+
+        ``Name`` is the version: Floor (as spoken), Hindi, English, or Part-1
+        Questions and Answers. The rows have the shape of ``rs_debate_pdfs``.
+        """
+        r = self.session.get(f"{RS_OFFICIAL_API}?{urlencode({'sessionNo': session_no})}",
+                             headers=HEADERS, timeout=60)
+        r.raise_for_status()
+        days: dict[str, list[dict]] = {}
+        for day in r.json():
+            files = days.setdefault(date_to_iso(day["date"]), [])
+            for file in day.get("fileDetail") or []:
+                # The site publishes some addresses with a literal space.
+                url = (file.get("fileUrl") or "").strip().replace(" ", "%20")
+                if not url or any(f["FileUrl"] == url for f in files):
+                    continue
+                same = sum(f["version"] == file["fileVersion"] for f in files)
+                name = file["fileVersion"] + (f" {same + 1}" if same else "")
+                files.append({"Name": name, "FileUrl": url, "version": file["fileVersion"]})
+        return dict(sorted(days.items()))
+
+    def _iter_rs_days(self, catalog: list[dict]) -> Iterator[tuple[int, str, Callable[[], list[dict]]]]:
+        """``(session, date, look-up)``. The look-up returns the files of that day."""
+        if not self.rs_official:
+            for session_no, raw_date in self._iter_rs_sitting_dates(catalog):
+                yield (session_no, date_to_iso(raw_date),
+                       lambda s=session_no, d=raw_date: self.rs_debate_pdfs(s, d))
+            return
+        for number in sorted(int(entry["session"]) for entry in catalog):
+            if self.sessions and number not in self.sessions:
+                continue
+            try:
+                days = self.rs_official_debates(number)
+            except Exception as exc:  # noqa: BLE001 - one session must not stop the run
+                self.runlog.record_error(f"rs:{number}", exc)
+                continue
+            for date_iso, files in days.items():
+                if date_in_range(date_iso, self.from_date, self.to_date):
+                    yield number, date_iso, lambda files=files: files
+
     def _ls_record(
         self,
         loksabha: int,
@@ -272,7 +318,8 @@ class DebateProbe:
             "run_id": run_id,
             "kind": "floor_debate",
             "record_type": "floor_debate",
-            "source": "rsdoc.nic.in/business/BusinessVerbatim",
+            "source": RS_OFFICIAL_API.removeprefix("https://") if self.rs_official
+            else "rsdoc.nic.in/business/BusinessVerbatim",
             "house": "Rajya Sabha",
             "loksabha": None,
             "session_no": session_no,
@@ -324,6 +371,7 @@ class DebateProbe:
                 "house": self.house,
                 "loksabhas": self.loksabhas,
                 "sessions": sorted(self.sessions) if self.sessions else None,
+                "rs_official": self.rs_official,
                 "from_date": self.from_date,
                 "to_date": self.to_date,
                 "dry_run": dry_run,
@@ -412,8 +460,7 @@ class DebateProbe:
                     "probed_at": _now_iso(),
                 })
             else:
-                for session_no, raw_date in self._iter_rs_sitting_dates(rs_catalog):
-                    date_iso = date_to_iso(raw_date)
+                for session_no, date_iso, look_up in self._iter_rs_days(rs_catalog):
                     key_prefix = f"DEBATE|RS|{session_no}|{date_iso}"
                     if dry_run:
                         key = key_prefix
@@ -424,7 +471,7 @@ class DebateProbe:
                         seen[key] = "dry_run"
                         continue
                     try:
-                        pdfs = self.rs_debate_pdfs(session_no, raw_date)
+                        pdfs = look_up()
                     except Exception as exc:  # noqa: BLE001
                         self.runlog.record_error(f"rs:{session_no}:{date_iso}", exc)
                         continue

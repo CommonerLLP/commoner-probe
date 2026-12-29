@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CommonerLLP/commoner-probe/schemas/v1/manifest_govt_assurance.json",
+  "title": "manifest.jsonl — Government Assurance",
+  "description": "One promise that a minister made in Parliament. The last row for a key is the current state, and earlier rows are its history.",
+  "type": "object",
+  "required": [
+    "key",
+    "run_id",
+    "kind",
+    "record_type",
+    "source",
+    "house",
+    "loksabha",
+    "session",
+    "assurance_no",
+    "category",
+    "qtype",
+    "qno",
+    "question_key",
+    "promise_date",
+    "ministry",
+    "department",
+    "member",
+    "subject",
+    "text",
+    "recorded_status",
+    "status_as_published",
+    "implementation_record_no",
+    "extensions",
+    "extended_to",
+    "remarks",
+    "documents",
+    "digest",
+    "probed_at"
+  ],
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^ASSURANCE\\|(LS|RS)\\|"
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "const": "govt_assurance"
+    },
+    "record_type": {
+      "type": "string",
+      "const": "govt_assurance"
+    },
+    "source": {
+      "type": "string",
+      "format": "uri"
+    },
+    "house": {
+      "type": "string",
+      "enum": [
+        "Lok Sabha",
+        "Rajya Sabha"
+      ]
+    },
+    "loksabha": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "session": {
+      "type": "integer"
+    },
+    "assurance_no": {
+      "type": "string",
+      "description": "As published. It is not unique: one question can hold several promises."
+    },
+    "category": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "qtype": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "qno": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "question_key": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The key of the question in a sansad corpus."
+    },
+    "promise_date": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ministry": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "department": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "member": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "subject": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "text": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "recorded_status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "pending",
+        "fully_implemented",
+        "partly_implemented",
+        "dropped",
+        null
+      ],
+      "description": "null when the site gives no status, or one this list does not know. See status_as_published."
+    },
+    "status_as_published": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "implementation_record_no": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "extensions": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "extended_to": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "remarks": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "role",
+          "url",
+          "path",
+          "sha256"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "question",
+              "implementation_report"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "Changes when the site changes any published field."
+    },
+    "error": {
+      "type": "string"
+    },
+    "probed_at": {
+      "type": "string"
+    }
+  }
+}

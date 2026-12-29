@@ -105,6 +105,7 @@ class CliCommandSyncTests(unittest.TestCase):
                 "portal-page",
                 "municipal-budget",
                 "academic-jobs",
+                "assurances",
                 "debates",
                 "bills",
                 "udise-docs",

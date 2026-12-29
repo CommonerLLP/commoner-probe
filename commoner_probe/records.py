@@ -788,6 +788,45 @@ class ManifestFloorDebateRecord:
 
 
 @dataclass
+class ManifestGovtAssuranceRecord:
+    """One promise made in Parliament (kind='govt_assurance')."""
+
+    key: str
+    run_id: str
+    kind: str
+    record_type: str
+    source: str
+    house: str
+    session: int
+    assurance_no: str
+    digest: str
+    probed_at: str
+    loksabha: int | None = None
+    category: str | None = None
+    qtype: str | None = None
+    qno: str | None = None
+    question_key: str | None = None
+    promise_date: str | None = None
+    ministry: str | None = None
+    department: str | None = None
+    member: str | None = None
+    subject: str | None = None
+    text: str | None = None
+    recorded_status: str | None = None
+    status_as_published: str | None = None
+    implementation_record_no: str | None = None
+    extensions: int | None = None
+    extended_to: str | None = None
+    remarks: str | None = None
+    documents: list = field(default_factory=list)
+    error: str | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ManifestGovtAssuranceRecord":
+        return _from_dict(cls, d)
+
+
+@dataclass
 class ManifestBillRecord:
     """One sansad.in bill record (kind='bill_record', api_rs/legislation/getBills)."""
 
@@ -1646,6 +1685,7 @@ __all__ = [
     "ManifestMynetaRecord",
     "ManifestPrsMpTrackRecord",
     "ManifestDspaceRestRecord",
+    "ManifestGovtAssuranceRecord",
     "ManifestLegacyDspaceRecord",
     "ManifestKohaItemRecord",
     "ManifestKohaBiblioRecord",
