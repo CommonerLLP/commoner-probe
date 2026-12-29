@@ -87,6 +87,22 @@ def next_page(html: str, page_url: str, listing_url: str) -> str | None:
     return None
 
 
+def is_whole(body: bytes, name: str, stated: str) -> bool:
+    """False for a PDF, Office or zip file that is cut short, or is something else.
+
+    The bytes decide the type. Only when they name none does the file's name or the
+    *stated* content type decide. A file of another type is not checked.
+    """
+    if body.startswith(b"%PDF-"):
+        return verify_pdf(body)
+    if body.startswith(b"PK\x03\x04"):  # .xlsx and .docx files are zip files, with an index at the end
+        return zipfile.is_zipfile(io.BytesIO(body))
+    if body.startswith(b"\xd0\xcf\x11\xe0"):  # an older Office file, or a newer one with a password
+        return True
+    return not (name.lower().endswith((".pdf", ".xlsx", ".docx", ".pptx", ".zip"))
+                or re.search(r"/pdf|/zip|openxmlformats", stated, re.IGNORECASE))
+
+
 class DocumentListingProbe:
     """Record the documents of one listing, and save them if asked."""
 
@@ -211,11 +227,7 @@ class DocumentListingProbe:
                 self.session, row["url"], timeout=300, max_bytes=self.max_bytes, refuse_challenges=True)
             response.raise_for_status()
             refuse_web_page(body, row["url"])
-            stated = response.headers.get("Content-Type") or ""
-            is_pdf = name.lower().endswith(".pdf") or "pdf" in stated.lower() or body.startswith(b"%PDF-")
-            # .xlsx and .docx files are zip files, and the end of a zip file lists its parts.
-            is_zip = body.startswith(b"PK\x03\x04")
-            if (is_pdf and not verify_pdf(body)) or (is_zip and not zipfile.is_zipfile(io.BytesIO(body))):
+            if not is_whole(body, name, response.headers.get("Content-Type") or ""):
                 raise ValueError(f"{row['url']}: the file is cut short, or is not what the site says it is")
             dest.parent.mkdir(parents=True, exist_ok=True)
             part = dest.with_name(dest.name + ".part")

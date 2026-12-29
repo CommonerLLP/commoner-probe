@@ -175,6 +175,20 @@ def test_a_file_is_checked_by_what_it_is_when_its_address_does_not_say(run, stat
     assert rows[0]["status"] == status
 
 
+OFFICE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+OLD_OFFICE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 a workbook"
+
+
+@pytest.mark.parametrize("name, stated, body, whole", [
+    ("r.xlsx", None, SHEET, True), ("r.xlsx", None, b"upstream failed", False), ("r.DOCX", None, SHEET[:-7], False),
+    ("download", OFFICE, b"upstream failed", False), ("download", "application/zip", b"upstream failed", False),
+    ("r.xlsx", OFFICE, OLD_OFFICE, True),  # Excel keeps a workbook with a password in the old format
+    ("r.pdf", OFFICE, PDF, True), ("r.xls", "application/vnd.ms-excel", OLD_OFFICE, True),
+    ("r.csv.gz", "application/x-gzip", b"\x1f\x8b rows", True), ("r.csv", "text/csv", b"a,b", True)])
+def test_what_counts_as_a_whole_file(name, stated, body, whole):
+    assert document_listing.is_whole(body, name, stated or "") is whole
+
+
 def test_a_card_with_no_link_says_so_and_match_filters_titles(run):
     where = Site({LISTING: page(card("Report with no file", "01.01.2020"), STATUS)})
     rows, code = run(where, "--dry-run")
