@@ -23,7 +23,7 @@ import commoner_probe as probe   # alias used throughout these docs
 
 A weekly check tests whether each data source still returns current,
 parseable data. See the
-[live status table](https://github.com/CommonerLLP/commoner-probe/blob/master/SOURCES.md)
+[live status table](https://github.com/CommonerLLP/commoner-probe/blob/source-status/SOURCES.md)
 for every source, its status and the reason. For what each status means, see
 [Source freshness](#source-freshness).
 
@@ -509,12 +509,17 @@ Keep both samples and their sources with any published error rate.
 ## Source freshness
 
 Government portals change without notice, and a source can keep answering
-while its data stops updating. A weekly workflow checks each source and
-records the result in
-[SOURCES.md](https://github.com/CommonerLLP/commoner-probe/blob/master/SOURCES.md).
-When any status changes, the workflow opens or updates a pull request on the
-`bot/source-freshness` branch. The workflow generates SOURCES.md, so don't edit
-it by hand.
+while its data stops updating. A weekly check reads each source and publishes a
+[table](https://github.com/CommonerLLP/commoner-probe/blob/source-status/SOURCES.md)
+on the `source-status` branch, with the date of the check.
+
+Some sites refuse one country and serve another, so the check runs from the US, in
+a GitHub workflow, and from a computer in India. A source that only one place can
+read shows that place, for example `fresh` (India only). A place that has not run
+for three weeks does not count.
+
+Each `broken` source gets a GitHub issue. The check closes it when the source
+recovers.
 
 | Status | Meaning |
 |---|---|
@@ -523,12 +528,13 @@ it by hand.
 | `broken` | The source answers, but the adapter can't parse it. |
 | `blocked` | The source refuses automated access: a `robots.txt` ban, a bot filter, a captcha, or HTTP 401, 403 or 451. This package never tries to pass a bot filter or answer a captcha. |
 | `down` | The source returned HTTP errors on two consecutive runs. |
-| `unreachable` | The source didn't answer on two consecutive runs. It may be geo-fenced. |
-| `geo-fenced` | The source blocks traffic from outside India, so CI skips it. |
+| `unreachable` | The source didn't answer on two consecutive runs. |
+| `geo-fenced` | A person marked the host as closed to this place, so the check skips it. |
 
 To mark a host as geo-fenced after you verify it by hand, add it to
-`geo_fenced` in `staleness/sources.json` with a note and the date you verified
-it, for example `"cag.gov.in": {"note": "Blocks non-India IPs", "verified": "2026-10-05"}`. To run the check yourself, run `python scripts/check_sources.py`. To check
+`geo_fenced` in `us/sources.json` on the `source-status` branch, with a note and
+the date you verified it, for example `"cag.gov.in": {"note": "Blocks non-India IPs", "verified": "2026-10-05"}`. To run
+the check yourself, run `python scripts/check_sources.py`. To check
 one source, add `--only <id>`. As each source finishes, the check prints one
 line to stderr with its position, ID, outcome, and time taken, for example
 `[29/55] mines-dmft-odisha: no response (6m 4s)`, so the workflow's live log
