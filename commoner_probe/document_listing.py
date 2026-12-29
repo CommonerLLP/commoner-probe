@@ -21,10 +21,12 @@ Compare the ``sha256`` values, and read the first page before you trust a title.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
 import time
+import zipfile
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from html import unescape
@@ -209,8 +211,12 @@ class DocumentListingProbe:
                 self.session, row["url"], timeout=300, max_bytes=self.max_bytes, refuse_challenges=True)
             response.raise_for_status()
             refuse_web_page(body, row["url"])
-            if name.lower().endswith(".pdf") and not verify_pdf(body):
-                raise ValueError(f"{row['url']}: the PDF is cut short")
+            stated = response.headers.get("Content-Type") or ""
+            is_pdf = name.lower().endswith(".pdf") or "pdf" in stated.lower() or body.startswith(b"%PDF-")
+            # .xlsx and .docx files are zip files, and the end of a zip file lists its parts.
+            is_zip = body.startswith(b"PK\x03\x04")
+            if (is_pdf and not verify_pdf(body)) or (is_zip and not zipfile.is_zipfile(io.BytesIO(body))):
+                raise ValueError(f"{row['url']}: the file is cut short, or is not what the site says it is")
             dest.parent.mkdir(parents=True, exist_ok=True)
             part = dest.with_name(dest.name + ".part")
             part.write_bytes(body)

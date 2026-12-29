@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
+import zipfile
 
 import pytest
 
@@ -16,7 +18,10 @@ jsonschema = pytest.importorskip("jsonschema")
 LISTING = "https://dea.gov.in/reports-external-debt"
 FILES = "https://dea.gov.in/files/external_debt_documents/"
 PDF = b"%PDF-1.7\nbody\n%%EOF\n"
-SHEET = b"PK\x03\x04 a workbook"
+_book = io.BytesIO()
+with zipfile.ZipFile(_book, "w") as _zip:
+    _zip.writestr("sheet.xml", "a workbook")
+SHEET = _book.getvalue()
 
 
 def card(title, date, *names):
@@ -157,6 +162,17 @@ def test_a_page_with_no_list_and_a_page_that_fails_are_errors(run, answers):
     assert "document-listing:" in str(code)
     last = json.loads((run.out / "_runs.jsonl").read_text().splitlines()[-1])
     assert last["status"] != "complete"
+
+
+@pytest.mark.parametrize("stated, body, status", [
+    (None, PDF, "downloaded"), (None, PDF[:-7], "error"), (None, SHEET, "downloaded"), (None, SHEET[:-7], "error"),
+    ("application/pdf", b"No such file", "error"), ("application/pdf", PDF, "downloaded")])
+def test_a_file_is_checked_by_what_it_is_when_its_address_does_not_say(run, stated, body, status):
+    link = "https://dea.gov.in/download?id=1"
+    where = Site({LISTING: page(STATUS.replace(FILES + "IED.pdf", link)), link: body},
+                 headers={"Content-Type": stated} if stated else None)
+    rows, _ = run(where, "--download")
+    assert rows[0]["status"] == status
 
 
 def test_a_card_with_no_link_says_so_and_match_filters_titles(run):
