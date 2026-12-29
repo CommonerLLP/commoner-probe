@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.34.0 — unreleased
+## 0.34.0 — 2026-12-29
 
 This release is a MINOR. It adds a command. Nothing is renamed or removed.
 
