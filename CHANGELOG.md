@@ -17,12 +17,29 @@ result that you stored from it.
 **A `koha` corpus that stopped partway can hold `holdings_count` values that are
 too low.** Harvest it again into a new `--out` before you quote those counts.
 
-This release is a MINOR. It adds functions, options, manifest fields and an
-`error` status for three commands.
+**`academic-jobs` published wrong posts for two institutes. Run both again.** IIT
+Gandhinagar's 18 faculty disciplines were recorded as Professor of Practice. About
+ten of IIT Kanpur's 31 rows were page text such as "Job Description", and
+Mathematics was missing. Its page has 24 departments. Gandhinagar's records have new
+keys, so remove the old ones.
+
+**India Code moved to a new site and gave every document a new handle.** Use a new
+`--out` for `indiacode`. `act_id` and `actid` still join a record to an old one.
+
+This release is a MINOR. It adds two commands, functions, options, manifest fields
+and an `error` status for three commands.
 Nothing is renamed or removed.
 
 ### Added
 
+- **`dspace`.** Records the items and files of any DSpace 7 or later repository,
+  such as Parliament's eLibrary.
+- **`python -m commoner_probe.bihar_aangan visits`.** Harvests Bihar's register of
+  visits to Anganwadi centres, one file for each project and year. A failed page
+  never reads as an empty report.
+- **`max_attempts` on `RetrySession.get` and `post`.** For a request that is slow to
+  answer, where the caller decides whether to ask again.
+- **`academia.pdf_text.read_closing_date`.** The ISO date and its status together.
 - **RBI files come from the Internet Archive when RBI refuses them.** RBI's
   document host answers with a bot check, and `budget` does not try to pass it.
   It takes the newest whole copy from the archive. The new manifest fields
@@ -38,6 +55,13 @@ Nothing is renamed or removed.
 
 ### Changed
 
+- **`indiacode` reads the new site, `indiacode.gov.in`.** Records add `item_handle`,
+  `repealed` and `source_md5`. The site changes some PDFs on each download, so
+  compare `source_md5` and not `sha256`.
+- **`closing_date_status` says more.** A parser that reads the advertisement on the
+  listing page now records `rolling` or `not_found`, not `not_examined`.
+- **The source status table moved to the `source-status` branch.** It combines a
+  check from the US with one from India, and shows the date of each.
 - **An HTTP error on `robots.txt` no longer counts as a ban.** RFC 9309 lets
   a crawler proceed when the file answers 4xx. This opens `niti.gov.in` and `cag.gov.in` again. A
   `robots.txt` that the server does return is still followed.
@@ -50,6 +74,10 @@ Nothing is renamed or removed.
 
 ### Fixed
 
+- **A printed last date beats a mention of a rolling call.** A dated advertisement
+  that named another, rolling one was recorded as rolling.
+- **Six support roles classify as `NonFaculty`,** among them accountant and library
+  trainee.
 - **PRS MP Track downloads work again.** PRS now names its files by number, so
   the old link pattern found nothing.
 - **The source decides whether `koha --marc` runs.** The run compares the held
