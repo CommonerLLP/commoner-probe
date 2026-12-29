@@ -868,6 +868,44 @@ class ManifestCensusHandbookRecord:
 
 
 @dataclass
+class ManifestDataverseRecord:
+    """One file of a Dataverse dataset (kind='dataverse_file')."""
+
+    key: str
+    run_id: str
+    kind: str
+    record_type: str
+    source: str
+    host: str
+    doi: str
+    dataset_version: str
+    file_id: int
+    name: str
+    restricted: bool
+    url: str
+    status: str
+    probed_at: str
+    dataset_title: str | None = None
+    released_at: str | None = None
+    license: str | None = None
+    license_url: str | None = None
+    terms_of_use: str | None = None
+    directory: str | None = None
+    content_type: str | None = None
+    bytes: int | None = None
+    checksum_type: str | None = None
+    checksum: str | None = None
+    path: str | None = None
+    sha256: str | None = None
+    verified_by: str | None = None
+    error: str | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ManifestDataverseRecord":
+        return _from_dict(cls, d)
+
+
+@dataclass
 class ManifestMinistrySeriesRecord:
     """One series that a ministry publishes (kind='ministry_series')."""
 
@@ -1768,6 +1806,7 @@ __all__ = [
     "ManifestCensusHandbookRecord",
     "ManifestGovtAssuranceRecord",
     "ManifestLegacyDspaceRecord",
+    "ManifestDataverseRecord",
     "ManifestMinistrySeriesRecord",
     "ManifestKohaItemRecord",
     "ManifestKohaBiblioRecord",

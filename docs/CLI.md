@@ -1039,6 +1039,36 @@ commoner-probe indiacode --out data/indiacode --all-states --max-acts 5
 | `--rpp` | `100` | Results per listing page |
 | `--dry-run` | off | Emit one planning record per state without fetching |
 
+### `commoner-probe dataverse` — files of a Dataverse dataset
+
+```bash
+commoner-probe dataverse --out data/pisa --doi doi:10.7910/DVN/VCIN8G --all
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output directory |
+| `--doi` | required | The dataset's DOI |
+| `--host` | `dataverse.harvard.edu` | Any other Dataverse repository |
+| `--files` | — | Save these files, by name or by id |
+| `--all` | off | Save every file. Without this or `--files`, the run only lists them |
+| `--max-bytes` | `536870912` | Refuse a file larger than this |
+| `--force` | off | Fetch again, even when the file on disk is right |
+| `--sleep` | `1.0` | Seconds between downloads |
+| `--dry-run` | off | Print the records without writing anything |
+
+Each saved file must match the size and the checksum that the dataset states. A file
+that does not match is deleted, its row says `error`, and the command exits 1. A later
+run checks the file on disk again and fetches it only when it is wrong.
+
+Dataverse converts an uploaded table to its own format and serves that copy by default.
+The stated checksum is that of the upload, so this command saves the upload.
+
+A `restricted` file needs its owner's permission, and no download is tried. A file over
+512 MiB needs `commoner-probe[http]` and a higher `--max-bytes`. Harvard sometimes
+answers with a bot check, and the command then stops. It does not try to pass the check.
+Several other Dataverse repositories ban crawlers in `robots.txt`, and it stops there too.
+
 ### `commoner-probe dspace` — DSpace 7 and later repositories
 
 ```bash

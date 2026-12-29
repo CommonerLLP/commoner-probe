@@ -33,6 +33,9 @@ for a non-challenged mirror first. Do not add challenge-solving.**
 :func:`catalogue` refuses an empty-bodied 2xx by name. The next host with this
 grammar then reads as a challenge, not as an empty catalogue.
 
+The challenge comes and goes. On 2026-12-29 the API answered normally from India, and
+:mod:`commoner_probe.dataverse` reads it then.
+
 THE CATALOGUE IS AN ENDPOINT, NOT A PAGE
 ========================================
 ``/shrug_download/`` renders an empty table and fills it from

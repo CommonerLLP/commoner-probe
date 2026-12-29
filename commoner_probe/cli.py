@@ -28,6 +28,7 @@ from .csr.dpe import SEARCHES, DpeCsrProbe
 from .csr.mca import McaCsrProbe
 from .datamart_file_api import fetch_file as datamart_fetch_file
 from .datamart_file_api import list_path as datamart_list_path
+from .dataverse import DEFAULT_HOST, DataverseProbe
 from .district_handbooks import DistrictHandbooksProbe, IncompleteCatalogue
 from .dmft.mines import MinesDmftProbe
 from .drupal_publication_index import PRS_CRAWL_DELAY_SEC, PrsProbe
@@ -36,7 +37,7 @@ from .dspace_rest import DSpaceRestProbe, IncompleteListing
 from .evidence import build_dmft_evidence_bundle
 from .example_topics import list_example_topics, load_example_topic_text
 from .extract_debates import extract_debates
-from .http_client import ChallengeDetected, make_session
+from .http_client import MAX_RESPONSE_BYTES, ChallengeDetected, make_session
 from .invariants import ControlFailed
 from .koha import KohaProbe
 from .ministry_pdf_index import (
@@ -1117,6 +1118,20 @@ def attendance_cmd(args: argparse.Namespace) -> None:
     records = probe.probe(max_records=args.max_records, dry_run=args.dry_run)
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
+
+
+def dataverse_cmd(args: argparse.Namespace) -> None:
+    failed = 0
+    try:
+        probe = DataverseProbe(Path(args.out), args.doi, host=args.host, max_bytes=args.max_bytes, sleep=args.sleep)
+        for record in probe.probe(args.files, download=bool(args.files or args.all), force=args.force,
+                                  dry_run=args.dry_run):
+            print(json.dumps(record, ensure_ascii=False), flush=True)
+            failed += record["status"] == "error"
+    except (ValueError, OSError, ChallengeDetected) as exc:
+        raise SystemExit(f"dataverse: {exc}") from exc
+    if failed or set(probe.runlog.statuses) - {"complete"}:
+        raise SystemExit(f"dataverse: a file did not arrive. Run the command again. See {probe.runlog.path}")
 
 
 def dspace_cmd(args: argparse.Namespace) -> None:
@@ -2552,6 +2567,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Discover source CSV URLs without fetching CSV rows or writing manifest.jsonl.",
     )
     prs.set_defaults(func=prs_cmd)
+
+    dataverse = sub.add_parser(
+        "dataverse",
+        help="Record the files of one Dataverse dataset, and save them if asked. Checks each checksum.",
+        epilog="example: dataverse --out data/pisa --doi doi:10.7910/DVN/VCIN8G --all",
+    )
+    dataverse.add_argument("--out", required=True, help="Output directory")
+    dataverse.add_argument("--doi", required=True, help="The dataset's DOI, e.g. doi:10.7910/DVN/VCIN8G")
+    dataverse.add_argument("--host", default=DEFAULT_HOST, help=f"The repository (default: {DEFAULT_HOST})")
+    chosen = dataverse.add_mutually_exclusive_group()
+    chosen.add_argument("--files", nargs="+", metavar="FILE", help="Save these files, by name or by id")
+    chosen.add_argument("--all", action="store_true", help="Save every file. Without this or --files, only list them")
+    dataverse.add_argument("--max-bytes", type=int, default=MAX_RESPONSE_BYTES,
+                           help="Refuse a file larger than this (default: 536870912)")
+    dataverse.add_argument("--force", action="store_true", help="Fetch again, even when the file on disk is right")
+    dataverse.add_argument("--sleep", type=float, default=1.0, help="Seconds between downloads")
+    dataverse.add_argument("--dry-run", action="store_true", help="Print the records without writing anything")
+    dataverse.set_defaults(func=dataverse_cmd)
 
     dspace = sub.add_parser(
         "dspace",
