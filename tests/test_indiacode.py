@@ -281,6 +281,9 @@ class TestStateHandles:
     (["a.pdf", "b.pdf", "c.pdf"], [None, None, None]),
     (["act_bengali.pdf", "act_english.pdf"], [None, "en"]),
     (["wb_bengali.pdf", "x.pdf"], [None, None]),
+    (["custodial_1.pdf", "mizoram.pdf"], ["en", "hi"]),
+    (["Tamil Nadu 1.pdf", "tamilnadu2.pdf"], ["en", "hi"]),
+    (["act_odia.pdf", "act_tamil.pdf"], [None, None]),
     (["ActEng.pdf", "ActBeng.pdf", "engineering.pdf"], ["en", None, None]),
 ])
 def test_file_languages(names, languages):

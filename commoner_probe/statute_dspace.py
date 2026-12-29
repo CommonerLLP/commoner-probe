@@ -141,8 +141,8 @@ _HINDI_NAME = re.compile(r"hindi|hn\.pdf$|[\u0900-\u097f]", re.IGNORECASE)
 # "Bengali", "Beng" and "engineering" hold "eng" too.
 _ENGLISH_NAME = re.compile(r"english|(?<!b)eng(?![a-z])", re.IGNORECASE)
 _OTHER_NAME = re.compile(
-    r"bengali|bangla|marathi|gujarati|tamil|telugu|kannada|malayalam|punjabi|odia|oriya|assamese|urdu"
-    r"|nepali|konkani|manipuri|mizo|[\u0980-\u0dff\u0600-\u06ff]", re.IGNORECASE)
+    r"bengali|bangla|marathi|gujarati|tamil(?![ _-]*nadu)|telugu|kannada|malayalam|punjabi|(?<![a-z])odia(?![a-z])|oriya|assamese|urdu"
+    r"|nepali|konkani|manipuri|mizo(?!ram)|[\u0980-\u0dff\u0600-\u06ff]", re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
 
 

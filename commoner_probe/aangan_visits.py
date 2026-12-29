@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from .aspnet import all_inputs
+from .base import append_jsonl
 from .bihar_aangan import (
     BASE_URL,
     _GridViewExtractor,
@@ -184,8 +185,7 @@ def _rows(path: Path) -> list[dict[str, Any]]:
 
 
 def _append(path: Path, row: dict[str, Any]) -> None:
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    append_jsonl(path, row)
 
 
 def _write_visits(dest: Path, visits: Iterable[dict[str, Any]]) -> None:
@@ -268,7 +268,8 @@ def harvest_visits(
     session = session or make_session(rate_limit_sec=rate_limit_sec, verify=verify_tls)
     blanks_path = out_dir / "confirmed_blank.jsonl"
     blanks = {(b["fy"], b["project_code"]) for b in _rows(blanks_path)}
-    fetched = {row["file"]: row["fetched_at"] for row in _rows(out_dir / "manifest.jsonl")}
+    fetched = {row["file"]: row["fetched_at"] for row in _rows(out_dir / "manifest.jsonl")
+               if row.get("kind") == "bihar_aangan_visit_slice"}
     counts = {"saved": 0, "blank": 0, "skipped": 0, "errors": 0, "visits": 0}
 
     for district_code, project_code in projects:

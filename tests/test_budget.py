@@ -276,3 +276,5 @@ def test_a_manifest_line_cut_short_does_not_stop_a_rerun(tmp_path):
     row = {"key": "k", "sha256": "s", "wayback_url": "https://web.archive.org/x", "wayback_timestamp": "2026"}
     probe.manifest.write_text(json.dumps(row) + '\n\n{"key": "k", "sha')
     assert probe._archive_fields("k", "s") == {"wayback_url": row["wayback_url"], "wayback_timestamp": "2026"}
+    probe.append_manifest({"key": "next"})
+    assert json.loads(probe.manifest.read_text().splitlines()[-1]) == {"key": "next"}

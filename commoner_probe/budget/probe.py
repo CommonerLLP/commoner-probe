@@ -36,6 +36,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
+from commoner_probe.base import append_jsonl
 from commoner_probe.http_client import (
     TOOL_VERSION,
     ChallengeDetected,
@@ -427,8 +428,7 @@ class BudgetProbe:
 
     def append_manifest(self, record: dict) -> None:
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        with self.manifest.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        append_jsonl(self.manifest, record)
 
     def probe_sources(self, sources: list[str], *, dry_run: bool = False) -> list[dict]:
         opener = self._build_opener()

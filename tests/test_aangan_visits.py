@@ -237,3 +237,10 @@ def test_a_manifest_line_cut_short_does_not_stop_the_next_run(tmp_path):
     with (tmp_path / "manifest.jsonl").open("a") as handle:
         handle.write('{"kind": "bihar')
     assert harvest(tmp_path, _Portal())["skipped"] == 1
+    harvest(tmp_path, _Portal(page(start="01-Apr-2020", end="31-Mar-2021")), fys=("2021",))
+    assert [r["fy"] for r in av._rows(tmp_path / "manifest.jsonl")] == ["2526", "2021"]
+
+
+def test_other_bihar_files_in_the_folder_do_not_stop_the_run(tmp_path):
+    (tmp_path / "manifest.jsonl").write_text('{"kind": "bihar_aangan_report_page"}\n')
+    assert harvest(tmp_path, _Portal(page()))["saved"] == 1
