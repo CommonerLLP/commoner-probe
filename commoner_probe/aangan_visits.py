@@ -147,10 +147,10 @@ def fetch_report(session: Any, fy: str, district_code: str, project_code: str) -
         resp.raise_for_status()
         return read_capped_response(resp).decode("utf-8", "replace")
 
-    def post(page: str, target: str, chosen: dict[str, str], timeout: int = 60) -> str:
+    def post(page: str, target: str, chosen: dict[str, str], timeout: int = 60, **once: int) -> str:
         rendered = {k: v for k, v in all_inputs(page).items() if f'name="{k}"' in page}
         body = {**rendered, "__EVENTTARGET": target, "__EVENTARGUMENT": "", **chosen}
-        return read(session.post(REPORT_URL, data=body, timeout=timeout, stream=True))
+        return read(session.post(REPORT_URL, data=body, timeout=timeout, stream=True, **once))
 
     page = read(session.get(REPORT_URL, timeout=60, stream=True))
     chosen = {FORM + "ddlDistrict": district_code}
@@ -163,7 +163,9 @@ def fetch_report(session: Any, fy: str, district_code: str, project_code: str) -
         FORM + "txtFromDate": start, FORM + "txtToDate": end,
         FORM + "btnShowReport": "Show Report",
     })
-    return post(page, "", chosen, timeout=REPORT_TIMEOUT)
+    # One silent report costs five minutes. harvest_visits asks again by itself, so
+    # retries here as well would hold the portal for half an hour.
+    return post(page, "", chosen, timeout=REPORT_TIMEOUT, max_attempts=1)
 
 
 def _rows(path: Path) -> list[dict[str, Any]]:

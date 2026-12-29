@@ -181,3 +181,25 @@ def test_the_command_exits_1_when_a_report_fails(tmp_path, monkeypatch, capsys, 
 def test_the_scope_must_be_stated(tmp_path, args):
     with pytest.raises(SystemExit):
         bihar_aangan.main(["visits", "--out", str(tmp_path), *args])
+
+
+def test_a_silent_report_is_asked_for_twice_and_no_more(tmp_path, monkeypatch):
+    requests = pytest.importorskip("requests")
+    session = av.make_session(rate_limit_sec=0)
+    reports = []
+
+    def answer(method, url, *, data=None, **kwargs):
+        if av.FORM + "btnShowReport" in (data or {}):
+            reports.append(url)
+            raise requests.exceptions.ReadTimeout("silent")
+        resp = _Resp(page(grid=False))
+        resp.status_code = 200
+        return resp
+
+    monkeypatch.setattr(session._session, "request", answer)
+    monkeypatch.setattr("commoner_probe.http_client.is_safe_url", lambda url: True)
+    monkeypatch.setattr("commoner_probe.http_client._get_robot_parser",
+                        lambda url, user_agent: type("R", (), {"can_fetch": lambda *a: True})())
+    monkeypatch.setattr("commoner_probe.http_client.time.sleep", lambda s: None)
+    assert harvest(tmp_path, session)["errors"] == 1
+    assert len(reports) == av.ATTEMPTS == 2
