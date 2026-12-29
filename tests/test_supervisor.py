@@ -586,8 +586,9 @@ def test_one_worker_asks_during_a_stall(tmp_path):
     controls = [line for line in log if line.startswith("control task")]
     in_hand = len(source.refused) - len(controls)
     assert in_hand <= 4 + 5, "workers kept claiming after the breaker opened"
-    # The last wait is cut short by the stall limit, so leave it out.
-    asked = [at for _, at in source.refused[-4:-1]]
+    # The first control task goes out at once, while tasks in hand still fail. The stall
+    # limit cuts the last wait short. Only the control tasks between them are spaced.
+    asked = [at for _, at in source.refused[1 - len(controls):-1]]
     assert all(later - earlier >= 0.09 for earlier, later in zip(asked, asked[1:]))
 
 
