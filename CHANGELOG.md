@@ -26,7 +26,7 @@ keys, so remove the old ones.
 **India Code moved to a new site and gave every document a new handle.** Use a new
 `--out` for `indiacode`. `act_id` and `actid` still join a record to an old one.
 
-This release is a MINOR. It adds four commands, functions, options, manifest fields
+This release is a MINOR. It adds five commands, functions, options, manifest fields
 and an `error` status for three commands.
 Nothing is renamed or removed.
 
@@ -45,7 +45,10 @@ Nothing is renamed or removed.
   1952, in every version that the site holds.
 - **`MPRoster.rs_term_years` and `rs_sitting_members`.** Each Rajya Sabha term with
   its dates and the reason it ended.
-- **`ministry-ddg` reads the Ministries of Culture and Steel.**
+- **`ministry-series`.** Lists what the Ministry of Women and Child Development
+  publishes: each metric, its levels, its periods, and how to reach it.
+- **`ministry-ddg` reads the Ministries of Culture, Steel, and Women and Child
+  Development.**
 - **`ministry_pdf_index.parse_document_table`.** Lists the PDFs of any document table
   on a government site. A row with no title says so.
 - **`invariants.archive_members` and `require_all_members`.** They raise when a reader
@@ -53,6 +56,8 @@ Nothing is renamed or removed.
 - **`academic-jobs` says when an advertisement names another institution.** IISc hosts
   the advertisement for IISER Bhopal's Director. `named_institution_id` and
   `named_institution_status` now show that. `institution_id` is still the host.
+- **`only_ok` on `wayback.latest_capture`.** Skips captures of redirects and error
+  pages.
 - **`max_attempts` on `RetrySession.get` and `post`.** For a request that is slow to
   answer, where the caller decides whether to ask again.
 - **`academia.pdf_text.read_closing_date`.** The ISO date and its status together.

@@ -29,15 +29,17 @@ few months old.
 | `dst` | Department of Science and Technology | www.dst.gov.in/cms/wp-json/document/documents?document_category=orders-and-notices (the post named `budget`) | wp_json | 18 (2009-10→2026-27) | 2026-10-18 |
 | `mopsw` | Ports, Shipping and Waterways | shipmin.gov.in/en/division/budgets | table | 17 (2010-11→2026-27, unbroken) | 2026-07-26 |
 | `steel` | Ministry of Steel | steel.gov.in/detailed-demands-for-grants | table | 4 (2023-24→2026-27), all downloaded | 2026-12-29 |
-| `culture` | Ministry of Culture | culture.gov.in/search/node?keys=detailed%20demand%20for%20grants | drupal_search | 19 files for 13 years (2013-14→2025-26). Nine downloaded, then the site stopped answering after several runs in half an hour. Leave time between runs. | 2026-12-29 |
+| `culture` | Ministry of Culture | culture.gov.in/search/node?keys=detailed%20demand%20for%20grants | drupal_search | 19 files, all downloaded: 13 distinct ones, one per year (2013-14→2025-26). The site stopped answering for a while after several runs in half an hour, so leave time between runs. | 2026-12-29 |
+| `wcd` | Women and Child Development | wcd.gov.in/documents/budget (and /documents/budget-archives) | document_boxes | 13 (2014-15→2026-27). `robots.txt` now allows every client. | 2026-12-29 |
 
-**Five site templates** are supported (`commoner_probe/ddg.py` docstring has
+**Six site templates** are supported (`commoner_probe/ddg.py` docstring has
 the full markup detail): `card` (Bootstrap grid), `table` (`<tr>/<td>`,
 Drupal Views or WordPress document-category), `list` (flat run of
 `<a href="...pdf">` anchors, no wrapping structure), `wp_json` (a
-WordPress JSON API behind a site that renders its lists in the browser), and
+WordPress JSON API behind a site that renders its lists in the browser),
 `drupal_search` (no listing page, so the adapter reads the site's own search and
-then each result's page). None needs a browser.
+then each result's page), and `document_boxes` (wcd.gov.in's list and its archive).
+None needs a browser.
 
 **DST (checked 18 October 2026).** DST moved to `www.dst.gov.in`, a Next.js
 site whose pages render their document lists in the browser, and
@@ -58,7 +60,6 @@ edition.
 | `tribal` | Ministry of Tribal Affairs | tribal.nic.in/Finance.aspx | none | 8 on 2026-07-09, 0 now | Answers with an empty page that a script fills in, so there is no list to read (checked 2026-12-29). |
 | `dae` | Department of Atomic Energy | dae.gov.in/detailed-demand-for-grants/ | list | 9 (2012-13→2021-22, no 2019-20) | Listing parses perfectly, but the PDFs live on a **separate host, `data.dae.gov.in`, with an incomplete certificate chain** — a raw handshake against the macOS system store succeeds while Python `requests`/certifi correctly rejects it. Same signature as `tribal` above. Briefly registered 2026-07-26 on a `discover()` check alone and withdrawn the same day once `download_document()` was actually exercised. |
 | `moca` | Ministry of Civil Aviation | civilaviation.gov.in/Publication/demand-grants | table | 5 on 2026-07-26 (2022-23→2026-27) | Answers **HTTP 403 for the listing page itself**, not only for `/robots.txt` (checked 2026-12-29). |
-| `wcd` | Women and Child Development | wcd.gov.in/documents/budget (+ /documents/budget-archives) | card-ish (`div.list_det_bx`, not the `dea` card shape — would need a 4th parser) | 13 across 2 pages | robots.txt is **`Disallow: /`** — a full-site crawl block. `http_client.py` has an explicit `respect_robots=False` opt-out for exactly this case, gated per registry entry, but overriding a blanket disallow is a policy call, not something to wire in unilaterally. |
 
 ## Blocked — JS-rendered SPA or WAF+AJAX (not scrapeable by plain HTTP GET)
 
@@ -171,16 +172,14 @@ there's a specific data need that justifies the per-site research cost.
    concluding anything about Railways, Social Justice, or Defence — this
    group is a genuinely different failure mode (connection-level, not
    rendering or WAF) and the fix is plausible with zero new tooling.
-2. **WCD's `robots.txt`.** The content reads correctly, so this needs one named,
-   documented exception and a parser for its card shape.
-3. **Per-site URL rediscovery**, ministry by ministry, for the non-WAF SPA
+2. **Per-site URL rediscovery**, ministry by ministry, for the non-WAF SPA
    group (Housing, MoRTH, MoHFW, Mines, Textiles, Jal Shakti, Rural
    Development's main dept., Commerce) — real research time, not
    infrastructure. Housing and MoRTH's specific failure modes are now
    documented above as a starting point. For a Next.js site, first look for a
    WordPress JSON API in the page's JavaScript, as with DST, before you reach
    for a headless browser.
-4. **The Akamai-fronted group (MeitY, Power, Labour, MCA, and likely
+3. **The Akamai-fronted group (MeitY, Power, Labour, MCA, and likely
    Agriculture)** is the hardest tier — fingerprint-evasion is a real
    technique with real dual-use weight to it, not something to reach for by
    default. Leave it out of scope until there's a specific reason to revisit.

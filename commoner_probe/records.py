@@ -868,6 +868,45 @@ class ManifestCensusHandbookRecord:
 
 
 @dataclass
+class ManifestMinistrySeriesRecord:
+    """One series that a ministry publishes (kind='ministry_series')."""
+
+    key: str
+    kind: str
+    record_type: str
+    source: str
+    ministry_code: str
+    ministry_name: str
+    surface: str
+    url: str
+    found_in: str
+    access: str
+    wayback_status: str
+    checked_at: str
+    metric: str | None = None
+    unit: str | None = None
+    levels: list | None = None
+    periods: list | None = None
+    table_heading: str | None = None
+    value_shown: str | None = None
+    updated: str | None = None
+    http_status: int | None = None
+    error: str | None = None
+    vantage: str | None = None
+    wayback_first: str | None = None
+    wayback_latest: str | None = None
+    wayback_error: str | None = None
+    linked: bool | None = None
+    listed_on: str | None = None
+    path: str | None = None
+    sha256: str | None = None
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ManifestMinistrySeriesRecord":
+        return _from_dict(cls, d)
+
+
+@dataclass
 class ManifestBillRecord:
     """One sansad.in bill record (kind='bill_record', api_rs/legislation/getBills)."""
 
@@ -1729,6 +1768,7 @@ __all__ = [
     "ManifestCensusHandbookRecord",
     "ManifestGovtAssuranceRecord",
     "ManifestLegacyDspaceRecord",
+    "ManifestMinistrySeriesRecord",
     "ManifestKohaItemRecord",
     "ManifestKohaBiblioRecord",
     "ManifestMospiRecord",

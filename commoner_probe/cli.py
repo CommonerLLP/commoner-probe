@@ -45,6 +45,7 @@ from .ministry_pdf_index import (
     MinistryDDGProbe,
     get_portal,
 )
+from .ministry_series import MINISTRIES, MinistrySeriesProbe
 from .municipal_budget_index import (
     MAX_MENU_GUIDES,
     MUNICIPAL_BUDGET_PORTALS,
@@ -1617,6 +1618,18 @@ def district_handbooks_cmd(args: argparse.Namespace) -> None:
             print(json.dumps(record, ensure_ascii=False), flush=True)
     except (ValueError, LookupError, IncompleteCatalogue, ControlFailed, NadaApiError) as exc:
         raise SystemExit(f"district-handbooks: {exc}") from exc
+
+
+def ministry_series_cmd(args: argparse.Namespace) -> None:
+    probe = MinistrySeriesProbe(Path(args.out), MINISTRIES[args.ministry], sleep=args.sleep, vantage=args.vantage)
+    counts: Counter[str] = Counter()
+    try:
+        for record in probe.probe(wayback=args.wayback, download=args.download, dry_run=args.dry_run):
+            print(json.dumps(record, ensure_ascii=False), flush=True)
+            counts[f"{record['found_in']} {record['access']}"] += 1
+    except LookupError as exc:
+        raise SystemExit(f"ministry-series: {exc}") from exc
+    print(f"ministry-series: {dict(sorted(counts.items()))}", file=sys.stderr)
 
 
 def academic_jobs_cmd(args: argparse.Namespace) -> None:
@@ -3192,6 +3205,21 @@ def build_parser() -> argparse.ArgumentParser:
     handbooks.add_argument("--dry-run", action="store_true", help="Print the records without writing anything")
     handbooks.add_argument("--sleep", type=float, default=1.0, help="Seconds between requests")
     handbooks.set_defaults(func=district_handbooks_cmd)
+
+    ministry_series = sub.add_parser(
+        "ministry-series",
+        help="List what a ministry publishes: each metric, its levels, its periods, and how to reach it.",
+        epilog="example: ministry-series --out data/wcd-series --ministry wcd --vantage India --wayback",
+    )
+    ministry_series.add_argument("--out", required=True, help="Output corpus directory")
+    ministry_series.add_argument("--ministry", choices=sorted(MINISTRIES), default="wcd")
+    ministry_series.add_argument("--vantage", default="", help="Where you run this, e.g. India. Recorded on each row")
+    ministry_series.add_argument("--wayback", action="store_true",
+                                 help="Also ask the Internet Archive for the first and latest capture (slow)")
+    ministry_series.add_argument("--download", action="store_true", help="Save each document, with its SHA-256")
+    ministry_series.add_argument("--dry-run", action="store_true", help="Print the rows without writing anything")
+    ministry_series.add_argument("--sleep", type=float, default=1.0, help="Seconds between requests")
+    ministry_series.set_defaults(func=ministry_series_cmd)
 
     academic_jobs = sub.add_parser(
         "academic-jobs",

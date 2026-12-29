@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CommonerLLP/commoner-probe/schemas/v1/manifest_ministry_series.json",
+  "title": "manifest.jsonl — series that a ministry publishes",
+  "description": "One series, or one place that could not be read. Each run writes the whole inventory, so rows with one key are dated observations of it.",
+  "type": "object",
+  "required": [
+    "key",
+    "kind",
+    "record_type",
+    "source",
+    "ministry_code",
+    "ministry_name",
+    "surface",
+    "url",
+    "found_in",
+    "metric",
+    "unit",
+    "levels",
+    "periods",
+    "table_heading",
+    "value_shown",
+    "updated",
+    "access",
+    "http_status",
+    "error",
+    "vantage",
+    "wayback_first",
+    "wayback_latest",
+    "wayback_status",
+    "listed_on",
+    "path",
+    "sha256",
+    "checked_at",
+    "linked"
+  ],
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^SERIES\\|"
+    },
+    "kind": {
+      "const": "ministry_series"
+    },
+    "record_type": {
+      "const": "ministry_series"
+    },
+    "source": {
+      "type": "string",
+      "format": "uri"
+    },
+    "ministry_code": {
+      "type": "string"
+    },
+    "ministry_name": {
+      "type": "string"
+    },
+    "surface": {
+      "type": "string",
+      "description": "The dashboard, list or site that holds the series."
+    },
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "found_in": {
+      "type": "string",
+      "enum": [
+        "table",
+        "card",
+        "document",
+        "portal",
+        "dashboard",
+        "document_list"
+      ],
+      "description": "table, card and document rows are series. portal, dashboard and document_list rows are places where no series could be read, and access or error says why."
+    },
+    "metric": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "In the source's own words. For a document, its title."
+    },
+    "unit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "levels": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "national, state, district or project. null where nothing was read."
+    },
+    "periods": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "As printed. An empty list means that the source prints no period."
+    },
+    "table_heading": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "value_shown": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The number on a card at the time of the check."
+    },
+    "updated": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The ministry's own date: on the front page's tile for a dashboard, and beside a document."
+    },
+    "access": {
+      "type": "string",
+      "enum": [
+        "open",
+        "script_only",
+        "refused",
+        "error"
+      ]
+    },
+    "http_status": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "vantage": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Where the run asked from, as the operator named it."
+    },
+    "wayback_first": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "wayback_latest": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "wayback_status": {
+      "type": "string",
+      "enum": [
+        "archived",
+        "not_archived",
+        "unavailable",
+        "not_checked"
+      ],
+      "description": "not_archived: the archive answered and holds no good capture. unavailable: the archive did not answer."
+    },
+    "wayback_error": {
+      "type": "string"
+    },
+    "listed_on": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "checked_at": {
+      "type": "string"
+    },
+    "linked": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "false when the ministry's front page no longer links this dashboard, although it still answers. null for documents and portals."
+    }
+  }
+}

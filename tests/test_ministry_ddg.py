@@ -136,7 +136,7 @@ def test_registry_holds_only_live_verified_ministries():
     """
     assert {p.ministry_code for p in MINISTRY_DDG_PORTALS} == {
         "dea", "mha", "doe", "dolr", "moefcc", "mopng", "dst", "mopsw",
-        "culture", "steel",
+        "culture", "steel", "wcd",
     }
 
 

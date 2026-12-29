@@ -70,6 +70,7 @@ from urllib.parse import unquote, urljoin, urlparse
 
 from .base import note_text_layer, safe_filename_segment
 from .http_client import TOOL_VERSION, get_capped_response, make_session
+from .ministry_series import more_document_pages, parse_document_boxes
 from .wayback import attach_snapshot
 
 # dea.gov.in returned a plain HTTP listing page (no WAF interstitial
@@ -102,7 +103,8 @@ class MinistryDDGPortal:
     card grid), ``"table"`` (classic Drupal Views table, mha/doe.gov.in-style),
     ``"list"`` (flat anchor list), ``"wp_json"`` (a WordPress JSON API; see
     ``wp_json_post_name``) or ``"drupal_search"`` (no listing page: ``listing_url`` is
-    the site's own search, and each result is a page that holds one PDF).
+    the site's own search, and each result is a page that holds one PDF) or ``"document_boxes"``
+    (wcd.gov.in's list, whose older editions are on an ``-archives`` page).
     ``user_agent`` overrides the default commoner-probe UA for portals whose
     WAF blocks it (see ``SCHEME_FREE_USER_AGENT``).
     ``demand_grant_titles_only`` drops listed documents whose title doesn't
@@ -189,11 +191,17 @@ MINISTRY_DDG_PORTALS: tuple[MinistryDDGPortal, ...] = (
     MinistryDDGPortal(
         ministry_code="culture",
         ministry_name="Ministry of Culture",
-        # 13 years, 2013-14 to 2025-26, on 2026-12-29. Some years have two pages, and
-        # both are kept. Four of those pairs are one file under two names, so
-        # compare `sha256` before you add years up.
+        # 13 years, 2013-14 to 2025-26, on 2026-12-29. Six years have two pages, each
+        # with the same file under another name. Both are kept, so compare
+        # `sha256` before you add years up.
         listing_url="https://culture.gov.in/search/node?keys=detailed%20demand%20for%20grants",
         template="drupal_search",
+    ),
+    MinistryDDGPortal(
+        ministry_code="wcd",
+        ministry_name="Ministry of Women and Child Development",
+        listing_url="https://wcd.gov.in/documents/budget",
+        template="document_boxes",
     ),
     MinistryDDGPortal(
         ministry_code="steel",
@@ -220,12 +228,6 @@ MINISTRY_DDG_PORTALS: tuple[MinistryDDGPortal, ...] = (
 # * Ministry of Civil Aviation (civilaviation.gov.in/Publication/demand-grants,
 #   5 docs 2022-23→2026-27, "table" template, titles read cleanly) serves
 #   HTTP 403 for the listing page itself too (checked 2026-12-29).
-# * Ministry of Women and Child Development (wcd.gov.in/documents/budget +
-#   /documents/budget-archives, 13 docs, "card"-shaped but not the same
-#   markup as dea.gov.in's card template) is technically scrapeable but its
-#   robots.txt is "Disallow: /" — a full-site block. `http_client.py` has an
-#   explicit `respect_robots=False` opt-out for exactly this situation, but
-#   it must be a deliberate registry decision, not silently wired in here.
 
 _PORTALS_BY_CODE = {p.ministry_code: p for p in MINISTRY_DDG_PORTALS}
 
@@ -451,10 +453,21 @@ def parse_ddg_wp_posts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return documents
 
 
+def parse_ddg_document_boxes(html: str, listing_url: str) -> list[dict[str, Any]]:
+    """The "DDG 2026-27" entries of a wcd.gov.in list. It holds other budget papers too."""
+    documents = []
+    for document in parse_document_boxes(html, listing_url):
+        year = _YEAR_RE.search(document["title"])
+        if year and document["title"].startswith("DDG"):
+            documents.append({"title": document["title"], "year": f"{year[1]}-{year[2]}", "url": document["url"]})
+    return documents
+
+
 _PARSERS = {
     "card": parse_ddg_listing_card,
     "list": parse_ddg_listing_list,
     "table": parse_ddg_listing_table,
+    "document_boxes": parse_ddg_document_boxes,
 }
 
 
@@ -600,7 +613,8 @@ class MinistryDDGProbe:
                 if doc["url"] not in seen:
                     seen.add(doc["url"])
                     documents.append(doc)
-            for next_url in _pagination_urls(r.text, self.portal.listing_url):
+            more = more_document_pages if self.portal.template == "document_boxes" else _pagination_urls
+            for next_url in more(r.text, self.portal.listing_url):
                 if next_url not in page_urls:
                     page_urls.append(next_url)
         return documents

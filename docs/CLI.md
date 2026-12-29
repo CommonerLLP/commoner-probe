@@ -974,6 +974,34 @@ archive's own totals, and every run looks for one book that the archive holds.
 One district can have several books, and one book can cover several districts. Count
 districts by `district_id` and files by `file_id`.
 
+### `commoner-probe ministry-series` — what a ministry already publishes
+
+```bash
+commoner-probe ministry-series --out data/wcd-series --ministry wcd --vantage India --wayback
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--out` | required | Output corpus directory |
+| `--ministry` | `wcd` | Women and Child Development is the only one so far |
+| `--vantage` | — | Where you run this. Recorded on each row |
+| `--wayback` | off | Ask the Internet Archive for the first and latest capture |
+| `--download` | off | Save each document, with its SHA-256 |
+| `--dry-run` | off | Print the rows without writing anything |
+| `--sleep` | `1.0` | Seconds between requests |
+
+Each row is one series: a metric in the ministry's words, the levels it is cut by, and
+the periods it covers. A site that refuses, or that needs a script, gets one row that
+says so. Such a row is a gap in the inventory. It does not mean that the ministry
+publishes nothing there.
+
+`linked: false` marks a dashboard that the front page no longer links, although it
+still answers.
+
+Some sites answer only from India. Run it from two places and compare `access`.
+`wayback_first` is the archive's first good capture, so the page was public by then.
+It can be older than that.
+
 ### `commoner-probe indiacode` — state Acts, amendments, rules, notifications
 
 ```bash
